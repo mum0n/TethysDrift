@@ -281,6 +281,8 @@ using Zarr
             @test isfile(sidecar_path)
             html_text = read(html_path, String)
             @test occursin("const SIDECAR_FILE = \"tracks.data.zz\";", html_text)
+            @test occursin("id=\"click-mode-select\"", html_text)
+            @test occursin("value=\"end_r\"", html_text)
             @test occursin("id=\"nearest-n-input\"", html_text)
             @test occursin("function selectNearestReleases", html_text)
             @test !occursin("selectParticle(p.id)", html_text)
@@ -389,6 +391,31 @@ using Zarr
         @test res_exit.settlement_status[1] == :off_domain
         @test res_exit.stages[1, end] == :off_domain
         @test res_exit.alive[1] == false
+
+        # Dead larvae must stop moving immediately and never resurrect on subsequent steps
+        p_die = TethysDrift.initialize_larval_particles(
+            4; lon_range = (-63.0, -63.0), lat_range = (44.0, 44.0)
+        )
+        res_die = TethysDrift.track_larval_cohort(
+            p_die;
+            velocity_fn = (lo, la, z, t) -> (0.5, 0.2, 0.0),
+            temperature_fn = (lo, la, z, t) -> 5.0,
+            bathymetry_fn = (lo, la) -> -100.0,
+            larval_baseline_hazards = (20.0, 20.0, 20.0),
+            cv_mortality = 0.25,
+            total_duration = 86400.0,
+            dt = 1800.0,
+            κ_h = 0.0,
+            κ_v = 0.0,
+            rng = TethysDrift.Random.MersenneTwister(42)
+        )
+        for idx in 1:4
+            i_dead = findfirst(==(:dead), res_die.stages[idx, :])
+            @test !isnothing(i_dead)
+            @test all(==(:dead), res_die.stages[idx, i_dead:end])
+            @test all(==(res_die.lons[idx, i_dead]), res_die.lons[idx, i_dead:end])
+            @test all(==(res_die.lats[idx, i_dead]), res_die.lats[idx, i_dead:end])
+        end
 
         # Open continental coastline linestrings sharing an endpoint must stitch and close
         # through the western interior so mainland land points are masked as land.

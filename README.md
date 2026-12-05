@@ -84,7 +84,5 @@ Trajectories, metrics, shelf-aligned (35° rotated) PNG diagnostic maps, and the
 
 ## Documentation
 
-- [`docs/TethysDrift.md`](docs/TethysDrift.md) — full reference manual (biophysical equations, configuration, analysis, storage, visualization).
-- [`docs/TethysDriftNotes.md`](docs/TethysDriftNotes.md) — concise biophysical equations, hatching/molting rules, and assumptions.
+- [`docs/snow_crab_larval_connectivity_paper.md`](docs/snow_crab_larval_connectivity_paper.md) — consolidated biophysical manuscript and technical reference (model structure, governing equations, assumptions, weaknesses, baseline connectivity results, parameter audit, and CLI workflows), with citations in [`docs/references.bib`](docs/references.bib).
 - [`docs/github_pages.md`](docs/github_pages.md) — local viewing and GitHub Pages deployment for the interactive Leaflet dashboard.
-- [`docs/snow_crab_larval_connectivity_paper.md`](docs/snow_crab_larval_connectivity_paper.md) — snow-crab larval connectivity manuscript.

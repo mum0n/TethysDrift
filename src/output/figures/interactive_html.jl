@@ -899,13 +899,18 @@ function export_interactive_tracks_html(
                 </div>
 
                 <div class="control-section">
-                    <h4>Click-Map Nearest Releases <span class="info-badge" data-tip="Single-click anywhere on the map to isolate the n larvae released closest (great-circle distance) to that point. Tracks and live HUD metrics then report real-time radial divergence (mean and max spread from cluster centroid in km).">i</span></h4>
+                    <h4>Click-Map Selection <span class="info-badge" data-tip="Single-click anywhere on the map to isolate trajectories by their release site (forward) or final ending site (backward). Use 'Endings in Area' to track all larvae whose trajectories terminate inside a clicked radius.">i</span></h4>
+                    <select id="click-mode-select" class="control-select" style="margin-bottom:6px;" data-tip="Choose how a map click selects larvae: nearest n releases, all releases within radius R (km), or all trajectories ending within radius R (km).">
+                        <option value="start_n">Nearest Releases (Count n)</option>
+                        <option value="end_r">Endings in Area (Radius km)</option>
+                        <option value="start_r">Releases in Area (Radius km)</option>
+                    </select>
                     <div class="slider-control-row">
-                        <span>Count (n)</span>
-                        <input type="number" id="nearest-n-input" class="control-select" style="width:68px; text-align:center;" min="1" max="50" value="5" data-tip="Number of nearest released crabs (1–50) to isolate on a single map click. Changing n immediately updates an active cluster.">
-                        <button class="control-btn" id="clear-cluster-btn" data-tip="Clear the active click-map release cluster and restore all tracks (shortcut: Esc).">Clear</button>
+                        <span id="click-param-label">Count (n)</span>
+                        <input type="number" id="nearest-n-input" class="control-select" style="width:68px; text-align:center;" min="1" max="500" value="5" data-tip="Number of nearest releases (1–50) in Count mode, or selection circle radius in km (5–500) in Area mode.">
+                        <button class="control-btn" id="clear-cluster-btn" data-tip="Clear the active click-map selection and restore all tracks (shortcut: Esc).">Clear</button>
                     </div>
-                    <div style="font-size:0.68rem; color:var(--text-muted); margin-top:4px; line-height:1.3;">
+                    <div id="click-mode-hint" style="font-size:0.68rem; color:var(--text-muted); margin-top:4px; line-height:1.3;">
                         Click the map to isolate the <i>n</i> nearest released crabs and inspect track divergence.
                     </div>
                 </div>
@@ -1122,7 +1127,8 @@ function export_interactive_tracks_html(
         let currentStep = 0, isPlaying = false, playSpeed = 1, animTimer = null, showTrails = true;
         let colorMode = "stage", outcomeFilter = "all", stageFilter = "all", focusParticleId = -1;
         let trailWindowDays = 0, trackOpacity = 0.55;
-        let nearestCount = 5, nearestParticleIds = null, lastClickLatLng = null, lastClusterMaxDistKm = 0;
+        let nearestCount = 5, clickRadiusKm = 50, clickSelectMode = "start_n";
+        let nearestParticleIds = null, lastClickLatLng = null, lastClusterMaxDistKm = 0;
         let headMarkers = [], fullTrackPolylines = [], progressTrackPolylines = [];
         let releaseMarkers = [], settlementMarkers = [];
         let cachedTrackBounds = null;
@@ -1233,6 +1239,7 @@ function export_interactive_tracks_html(
                 }
 
                 p._firstValid = firstValid;
+                p._lastValid = lastValid;
 
                 if (firstValid === -1) {
                     fullTrackPolylines.push(null);
@@ -1600,56 +1607,110 @@ function export_interactive_tracks_html(
                 }
                 meanSpreadKm = sumD / pts.length;
             }
-            document.getElementById('hud-id').textContent = `Cluster (n=\${nearestParticleIds.size})`;
-            document.getElementById('hud-stage').textContent = 'Click Divergence';
+            const modeLabel = clickSelectMode === "end_r" ? "End Area" :
+                              clickSelectMode === "start_r" ? "Start Area" : "Cluster";
+            const stageLabel = clickSelectMode === "end_r" ? "End Convergence" : "Click Divergence";
+            const radiusPrefix = clickSelectMode === "end_r" ? "End ≤" :
+                                 clickSelectMode === "start_r" ? "Start ≤" : "Init ≤";
+            document.getElementById('hud-id').textContent = `\${modeLabel} (n=\${nearestParticleIds.size})`;
+            document.getElementById('hud-stage').textContent = stageLabel;
             document.getElementById('hud-depth').textContent = depthCnt > 0 ? `\${(depthSum / depthCnt).toFixed(1)} m` : '-';
             document.getElementById('hud-temp').textContent = tempCnt > 0 ? `\${(tempSum / tempCnt).toFixed(2)} °C` : '-';
-            document.getElementById('hud-dd').textContent = `Init ≤ \${lastClusterMaxDistKm.toFixed(1)} km`;
+            document.getElementById('hud-dd').textContent = `\${radiusPrefix} \${lastClusterMaxDistKm.toFixed(1)} km`;
             document.getElementById('hud-surv').textContent = `Mean \${meanSpreadKm.toFixed(1)} km`;
             document.getElementById('hud-pos').textContent = `Max \${maxSpreadKm.toFixed(1)} km`;
+        }
+
+        function updateClickModeUI() {
+            const labelEl = document.getElementById('click-param-label');
+            const inputEl = document.getElementById('nearest-n-input');
+            const hintEl = document.getElementById('click-mode-hint');
+            if (clickSelectMode === "start_n") {
+                labelEl.textContent = "Count (n)";
+                inputEl.min = 1;
+                inputEl.max = 50;
+                inputEl.value = nearestCount;
+                hintEl.innerHTML = "Click the map to isolate the <i>n</i> nearest released crabs and inspect track divergence.";
+            } else if (clickSelectMode === "end_r") {
+                labelEl.textContent = "Radius (km)";
+                inputEl.min = 5;
+                inputEl.max = 500;
+                inputEl.value = clickRadiusKm;
+                hintEl.textContent = "Click the map to track all larvae whose trajectories end within the selected radius.";
+            } else {
+                labelEl.textContent = "Radius (km)";
+                inputEl.min = 5;
+                inputEl.max = 500;
+                inputEl.value = clickRadiusKm;
+                hintEl.textContent = "Click the map to track all larvae released within the selected radius.";
+            }
         }
 
         function selectNearestReleases(latlng) {
             if (!currentRun || !currentRun.particles || currentRun.particles.length === 0) return;
             const inputEl = document.getElementById('nearest-n-input');
-            const parsed = parseInt(inputEl.value, 10);
-            const n = Math.max(1, Math.min(50, Number.isFinite(parsed) ? parsed : 5));
-            nearestCount = n;
-            inputEl.value = n;
+            const parsed = parseFloat(inputEl.value);
 
-            const ranked = [];
-            for (const p of currentRun.particles) {
-                if (p._firstValid === undefined || p._firstValid < 0) continue;
-                const d = haversineKm(latlng.lat, latlng.lng, p.lats[p._firstValid], p.lons[p._firstValid]);
-                ranked.push({ id: p.id, distKm: d });
+            let pickedIds = [];
+            let radiusKm = 0;
+
+            if (clickSelectMode === "start_n") {
+                const n = Math.max(1, Math.min(50, Number.isFinite(parsed) ? Math.round(parsed) : 5));
+                nearestCount = n;
+                inputEl.value = n;
+
+                const ranked = [];
+                for (const p of currentRun.particles) {
+                    if (p._firstValid === undefined || p._firstValid < 0) continue;
+                    const d = haversineKm(latlng.lat, latlng.lng, p.lats[p._firstValid], p.lons[p._firstValid]);
+                    ranked.push({ id: p.id, distKm: d });
+                }
+                if (ranked.length === 0) return;
+                ranked.sort((a, b) => a.distKm - b.distKm);
+                const picked = ranked.slice(0, Math.min(n, ranked.length));
+                pickedIds = picked.map(x => x.id);
+                radiusKm = picked[picked.length - 1].distKm;
+            } else {
+                const rKm = Math.max(5, Math.min(500, Number.isFinite(parsed) ? parsed : 50));
+                clickRadiusKm = rKm;
+                inputEl.value = rKm;
+                radiusKm = rKm;
+
+                const useEnd = (clickSelectMode === "end_r");
+                for (const p of currentRun.particles) {
+                    const idxRef = useEnd ? p._lastValid : p._firstValid;
+                    if (idxRef === undefined || idxRef < 0) continue;
+                    const d = haversineKm(latlng.lat, latlng.lng, p.lats[idxRef], p.lons[idxRef]);
+                    if (d <= rKm) {
+                        pickedIds.push(p.id);
+                    }
+                }
             }
-            if (ranked.length === 0) return;
-            ranked.sort((a, b) => a.distKm - b.distKm);
-            const picked = ranked.slice(0, Math.min(n, ranked.length));
 
             lastClickLatLng = latlng;
-            nearestParticleIds = new Set(picked.map(x => x.id));
-            lastClusterMaxDistKm = picked[picked.length - 1].distKm;
+            nearestParticleIds = new Set(pickedIds);
+            lastClusterMaxDistKm = radiusKm;
 
             focusParticleId = -1;
             document.getElementById('particle-select').value = -1;
             document.getElementById('export-csv-btn').style.display = 'none';
 
+            const ringColor = clickSelectMode === "end_r" ? '#10b981' : '#facc15';
             clickPinLayer.clearLayers();
             L.circle([latlng.lat, latlng.lng], {
-                radius: Math.max(500, lastClusterMaxDistKm * 1000),
-                color: '#facc15',
-                weight: 1.5,
+                radius: Math.max(500, radiusKm * 1000),
+                color: ringColor,
+                weight: 1.8,
                 dashArray: '5, 5',
-                fillColor: '#facc15',
-                fillOpacity: 0.06,
+                fillColor: ringColor,
+                fillOpacity: 0.08,
                 interactive: false
             }).addTo(clickPinLayer);
             L.circleMarker([latlng.lat, latlng.lng], {
                 radius: 6,
                 color: '#ffffff',
                 weight: 2,
-                fillColor: '#facc15',
+                fillColor: ringColor,
                 fillOpacity: 0.95,
                 interactive: false
             }).addTo(clickPinLayer);
@@ -1827,10 +1888,23 @@ function export_interactive_tracks_html(
             selectParticle(parseInt(e.target.value));
         });
 
+        document.getElementById('click-mode-select').addEventListener('change', function(e) {
+            clickSelectMode = e.target.value;
+            updateClickModeUI();
+            if (lastClickLatLng !== null) {
+                selectNearestReleases(lastClickLatLng);
+            }
+        });
+
         document.getElementById('nearest-n-input').addEventListener('change', function(e) {
-            const parsed = parseInt(e.target.value, 10);
-            nearestCount = Math.max(1, Math.min(50, Number.isFinite(parsed) ? parsed : 5));
-            e.target.value = nearestCount;
+            const parsed = parseFloat(e.target.value);
+            if (clickSelectMode === "start_n") {
+                nearestCount = Math.max(1, Math.min(50, Number.isFinite(parsed) ? Math.round(parsed) : 5));
+                e.target.value = nearestCount;
+            } else {
+                clickRadiusKm = Math.max(5, Math.min(500, Number.isFinite(parsed) ? parsed : 50));
+                e.target.value = clickRadiusKm;
+            }
             if (lastClickLatLng !== null) {
                 selectNearestReleases(lastClickLatLng);
             }

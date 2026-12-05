@@ -2267,12 +2267,19 @@ function track_larval_cohort(
                 p_survive = exp(-individual_mort_rate * dt_days)
                 if rand(rng) > p_survive
                     current_alive[p] = false
-                    cur_stage = :dead
+                    state_stage[p] = :dead
                     state_surv[p] = 0.0
+                    continue
                 end
             else
                 # Mean-field: survival reported as an expected fraction, no independent draws.
                 state_surv[p] = max(0.0, state_surv[p] * exp(-mort_rate * dt_days))
+                if state_surv[p] < min_survival_prob
+                    current_alive[p] = false
+                    state_stage[p] = :dead
+                    state_surv[p] = 0.0
+                    continue
+                end
             end
 
             state_temp[p] = cur_T
@@ -2343,16 +2350,22 @@ function track_larval_cohort(
                         current_settlement[p] = :settled_successful
                         current_settlement_age[p] = t_current
                         cur_stage = :instar1_settled
+                        state_stage[p] = :instar1_settled
                         days_in_stage[p] = 0.0
                         current_degree_days[p] = 0.0
                         stage_survival[p] = state_surv[p]
+                        if stage_rank(cur_stage) > stage_rank(stage_reached[p])
+                            stage_reached[p] = cur_stage
+                        end
+                        continue
                     elseif days_competent > competence_window_days
                         # Competence search window expired without reaching nursery habitat
                         current_settlement[p] = :settled_unsuitable
                         current_settlement_age[p] = t_current
                         current_alive[p] = false
                         state_surv[p] = 0.0
-                        cur_stage = :dead
+                        state_stage[p] = :dead
+                        continue
                     else
                         # Delay settlement: competent larva continues pelagic search phase
                         current_settlement[p] = :pelagic
@@ -2474,6 +2487,8 @@ function track_larval_cohort(
             # Mark as dead when cumulative survival probability falls below threshold
             if state_surv[p] < min_survival_prob
                 current_alive[p] = false
+                state_stage[p] = :dead
+                state_surv[p] = 0.0
             end
         end
 
