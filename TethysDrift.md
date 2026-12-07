@@ -1,9 +1,20 @@
 ---
 title: "Biophysical Drivers of Snow Crab (*Chionoecetes opilio*) Larval Dispersal and Demographic Connectivity Across the Scotian Shelf"
-author: "Jae S. Choi"
-affiliation: "Fisheries and Oceans Canada"
+subtitle: "A coupled TethysFlow--TethysDrift Lagrangian modelling framework"
+author:
+  - name: Jae S. Choi
+    affiliation: Fisheries and Oceans Canada, Bedford Institute of Oceanography, Dartmouth, Nova Scotia, Canada
+    orcid: 0000-0003-3632-5723
 date: "2026"
 bibliography: references.bib
+citeproc: true
+documentclass: article
+papersize: letterpaper
+fontsize: 11pt
+geometry: margin=2.5cm
+colorlinks: true
+linkcolor: NavyBlue
+urlcolor: RoyalBlue
 keywords:
   - Chionoecetes opilio
   - Lagrangian particle tracking
@@ -14,16 +25,11 @@ keywords:
   - Population connectivity
 ---
 
-# Biophysical Drivers of Snow Crab (*Chionoecetes opilio*) Larval Dispersal and Demographic Connectivity Across the Scotian Shelf
-
-**Author**: Jae S. Choi  
-**Affiliation**: Fisheries and Oceans Canada  
-**Target Journal**: *Canadian Journal of Fisheries and Aquatic Sciences* / *Progress in Oceanography*  
-**Keywords**: *Chionoecetes opilio*, Lagrangian particle tracking, `Oceananigans.jl`, Diel Vertical Migration, Degree-day phenology, Scotian Shelf, Population connectivity
+**Target journal**: *Canadian Journal of Fisheries and Aquatic Sciences* / *Progress in Oceanography*
 
 ---
 
-## Abstract
+# Abstract
 
 Snow crab (*Chionoecetes opilio*) is a stenothermal, subarctic decapod crustacean whose southern commercial range limit in the Northwest Atlantic lies on the Scotian Shelf. Spatial recruitment and population persistence across Fisheries and Oceans Canada Crab Fishing Areas (CFAs 20--22, 23--24, and 4X) depend on the coupling between shelf-scale circulation, maternal hatching phenology, vertical larval behavior, temperature-regulated development, and the availability of cold benthic nursery habitat at settlement.
 
@@ -33,7 +39,7 @@ Under the verified baseline climatology run ($n = 600$ benthic shelf releases, `
 
 ---
 
-## 1. Introduction
+# 1. Introduction
 
 There are two complementary ways to represent recruitment connectivity in marine metapopulations: a macroscopic, empirical description of stock-level abundance and spatial correlation, and a microscopic, mechanistic description of individual larval trajectories advected through a time-varying three-dimensional ocean. In fisheries management, harvest boundaries are typically drawn at macroscopic administrative scales, whereas the physical and physiological processes that determine whether a hatched larva recruits to a natal bank or is exported downstream operate at fine spatial ($1\text{--}10\text{ km}$) and temporal (minutes to days) scales. Linking these two scales requires an explicit, auditable biophysical representation in which physical forcing, biological rate laws, and spatial boundaries are stated without hidden defaults.
 
@@ -43,9 +49,9 @@ The snow crab (*Chionoecetes opilio*, Brachyura: Oregoniidae) is a cold-water st
 - planktonic advective--diffusive transport during three pelagic larval stages (Zoea I, Zoea II, and Megalopa), modulated by stage-specific vertical swimming and temperature-dependent development;
 - benthic habitat suitability (depth and tidally filtered seabed temperature) at the time megalopae reach metamorphic competence and descend to settle as Instar I juveniles.
 
-![Annual biological and management seasonal cycles of Scotian Shelf snow crab.](snowcrab_seasonal_cycles.png)
+![Annual biological and management seasonal cycles of Scotian Shelf snow crab.](media/snowcrab_seasonal_cycles.png)
 
-### 1.1 Physical Oceanographic Setting of the Scotian Shelf
+## 1.1 Physical Oceanographic Setting of the Scotian Shelf
 
 The Scotian Shelf is a topographically irregular continental shelf bounded by the Laurentian Channel to the northeast, the Northeast Channel and Gulf of Maine to the southwest, and the continental slope to the southeast [@loder1997; @hannah2001]. Its bathymetry alternates between deep inner and central basins (Emerald, LaHave, and Sambro Basins, $> 250\text{ m}$), shallow outer offshore banks (Western, Sable Island, Middle, Banquereau, and Browns Banks, $30\text{--}80\text{ m}$), and cross-shelf saddles and canyons (Scotian Gulf, The Gully). Shelf circulation is structured by four interacting dynamical regimes:
 
@@ -54,15 +60,15 @@ The Scotian Shelf is a topographically irregular continental shelf bounded by th
 - energetic barotropic **$M_2$ and $S_2$ tidal currents** over shallow offshore banks and the Bay of Fundy approaches, generating non-linear tidal rectification, anticyclonic bank gyres, and localized tidal mixing fronts [@simpson1974; @garrett1978; @loder1986; @egbert2002];
 - seasonal three-layer vertical stratification featuring a warm summer surface mixed layer, a persistent sub-surface **Cold Intermediate Layer (CIL)** ($50\text{--}150\text{ m}$), and deeper warm slope water in the shelf basins.
 
-![Northwest Atlantic and Maritimes regional circulation, bathymetry, and warm-core ring pathways.](nw_atlantic_maritimes_circulation.png)
+![Northwest Atlantic and Maritimes regional circulation, bathymetry, and warm-core ring pathways.](media/nw_atlantic_maritimes_circulation.png)
 
-![Scotian Shelf circulation, bathymetric landmarks, and administrative Crab Fishing Area (CFA) boundaries.](maritimes_consolidated_circulation_areas.png)
+![Scotian Shelf circulation, bathymetric landmarks, and administrative Crab Fishing Area (CFA) boundaries.](media/maritimes_consolidated_circulation_areas.png)
 
-### 1.2 Rapid Warming in the Northwest Atlantic
+## 1.2 Rapid Warming in the Northwest Atlantic
 
 Continental shelf waters of the Northwest Atlantic are warming substantially faster than the global ocean mean [@saba2016; @loder2015; @brickman2018]. Downscaled CMIP6 projections for the Scotian Shelf indicate progressive upper-ocean warming ($\Delta\text{SST} \approx +1.1\text{ to }+3.5\,^\circ\text{C}$ by mid-century), sub-surface CIL warming and volume contraction, surface freshening ($\Delta S \approx -0.25\text{ to }-0.85\text{ PSU}$) that strengthens vertical density stratification, and an increasing frequency of transient marine heatwaves [@oneill2016; @hobday2016]. Because snow crab embryonic incubation, pelagic larval duration (PLD), pelagic survival, and benthic nursery suitability are all sensitive functions of temperature [@kuhn2011; @ouellet2018], warming alters both the duration of pelagic transport and the spatial footprint of viable settlement habitat.
 
-### 1.3 Study Objectives and Mechanistic Hypotheses
+## 1.3 Study Objectives and Mechanistic Hypotheses
 
 This work consolidates the mathematical formulation, software architecture, parameter audit, and baseline climatology results of the coupled `TethysFlow`--`TethysDrift` biophysical modeling system. The investigation addresses three mechanistic questions:
 
@@ -72,9 +78,9 @@ This work consolidates the mathematical formulation, software architecture, para
 
 ---
 
-## 2. Materials and Methods
+# 2. Materials and Methods
 
-### 2.1 Model Structure in Plain Terms
+## 2.1 Model Structure in Plain Terms
 
 At its core, the modeling system asks a simple question: *if a snow crab egg hatches at a given point on the Scotian Shelf seabed in late winter or spring, where do ocean currents carry the larva, how fast does water temperature drive it through its pelagic stages, and does it reach a cold benthic nursery before leaving the shelf or dying?*
 
@@ -116,7 +122,7 @@ To answer that question without entangling ocean physics, larval biology, and st
 | **Ocean (`TethysFlow`)** | $u, v, w, T, S, \eta$ | ETOPO/NWA bathy, ERA5, TPXO9, GLORYS12V1 | $2.0\text{ km}$, $30\text{--}360\text{ s}$ step, $3\text{ h}$ save | Read-only 4D `hydrodynamics.zarr` |
 | **Larval Motion (`TethysDrift`)** | $\lambda_p, \phi_p, z_p$ | Trilinear-interpolated $(u, v, w)$, $\kappa_h, \kappa_v$, DVM | $300\text{ s}$ step, $6\text{ h}$ save | Strictly marine 4D particle tracks |
 | **Larval Physiology (`TethysDrift`)** | Stage, $DD_{\text{stage}}$, age, $S_p$, $\bar{T}_{\text{bed}}$ | In-situ $T(\boldsymbol{x}_p, t)$, bottom $z_{\text{bed}}$ and $T_{\text{bed}}$ | Daily hazard evaluated per step | Hatch date, stage transitions, fate |
-| **Connectivity Analysis** | Source/destination CFA strata | `docs/cfa*.dat` polygons, terminal recruit states | Management zone ($100\text{--}400\text{ km}$) | $P_{ij}$, $S_i$, $E_i$, Taylor dispersion fields |
+| **Connectivity Analysis** | Source/destination CFA strata | `data/cfa*.dat` polygons, terminal recruit states | Management zone ($100\text{--}400\text{ km}$) | $P_{ij}$, $S_i$, $E_i$, Taylor dispersion fields |
 
 Decoupling the ocean and larval models by realized store path (`[storage] ocean_model`) enforces two practical invariants:
 
@@ -125,7 +131,7 @@ Decoupling the ocean and larval models by realized store path (`[storage] ocean_
 
 To keep memory bounded on the reprojected $719 \times 640 \times 23$ geographic grid, `TethysDrift` streams `hydrodynamics.zarr` through a two-snapshot sliding window (`_FlowWindowInterpolator`) holding only the two `Float32` 3D slices bracketing the current simulation time ($\sim 340\text{ MB}$ in memory), using wet-corner-renormalized trilinear interpolation in space and linear interpolation in time.
 
-### 2.2 Regional 3D Hydrodynamic Model (`TethysFlow`)
+## 2.2 Regional 3D Hydrodynamic Model (`TethysFlow`)
 
 Hydrodynamic circulation is simulated with `Oceananigans.jl` [@ramadhan2020; @marshall1997; @vallis2017], integrating the 3D hydrostatic Boussinesq primitive equations:
 
@@ -153,7 +159,7 @@ Key configuration details of the production Scotian Shelf ocean run (`TethysFlow
 
   where $h$ is water depth ($\text{m}$), $U_{\text{tide}}$ and $U_{\text{wind}}$ are tidal and wind-driven shear velocity scales ($\text{m s}^{-1}$), and $\gamma \approx 0.05$. Values $\chi < 1.5$ identify vertically well-mixed bank crests, $1.5 \le \chi \le 2.0$ mark transitional tidal mixing fronts, and $\chi > 2.0$ denote stratified shelf basins.
 
-### 2.3 Individual-Based Lagrangian Particle Tracking SDE (`TethysDrift`)
+## 2.3 Individual-Based Lagrangian Particle Tracking SDE (`TethysDrift`)
 
 Individual larval trajectories $\boldsymbol{x}_p(t) = (\lambda_p, \phi_p, z_p)$ are integrated at $\Delta t = 300\text{ s}$ ($5\text{ min}$, archived every $6\text{ h}$) via a stochastic Langevin equation discretized with the Euler--Maruyama scheme [@kloeden1992; @north2009; @hunter1993; @visser1997]:
 
@@ -172,11 +178,11 @@ where $\boldsymbol{\xi}_h^n, \xi_z^n \sim \mathcal{N}(0, 1)$ are independent sta
 - **Exact coastline masking and sub-grid coastal guard**: Smoothed hydrodynamic bathymetry can retain finite interpolated velocities across indented coastal bays and headlands. To guarantee strictly marine trajectories, `TethysDrift` converts Natural Earth 10m coastline geometry (`coastline.parquet`) into a complete set of closed land polygons (`_build_closed_land_polygons`): closed island rings (Cape Breton, Prince Edward Island, Newfoundland, Anticosti, Magdalen Islands) are retained directly, while open continental coastline linestrings sharing endpoints are stitched and closed through the western continental interior so all of mainland Nova Scotia, New Brunswick, Maine, Quebec, and Labrador is masked. These polygons are scanline-rasterized onto the 2D hydrodynamic wet mask (`wet2d`, requiring all four surrounding grid corners to be wet) and paired with a `coastal2d` flag on edge-intersecting cells that invokes exact Jordan-curve point-in-polygon rejection for sub-grid ($< 2\text{ km}$) headlands and islands. Vertical bounds are absorbing on $[z_{\text{bed}}, 0.0]$.
 - **Lateral domain-edge exit condition**: Any particle whose candidate step enters the lateral relaxation sponge band of width $\max(25.0, \text{buffer\_km}) = 50.0\text{ km}$ inward from the rotated hydrodynamic wet footprint is halted immediately, marked `:off_domain`, and excluded from further advection so boundary-sponge artifacts do not contaminate shelf connectivity statistics.
 
-### 2.4 Larval Hatching Phenology, Vertical Behavior, Development, and Settlement
+## 2.4 Larval Hatching Phenology, Vertical Behavior, Development, and Settlement
 
 All physiological rate laws and parameter names in `TethysDrift` are synchronized with the sibling benthic population model `TethysBio` so pelagic and benthic dynamics share one consistent biological representation.
 
-#### A. Benthic Seeding and Arrhenius-Weighted Sole-Cohort Hatching
+### A. Benthic Seeding and Arrhenius-Weighted Sole-Cohort Hatching
 Ovigerous females are seeded on the continental shelf seabed within $50\text{--}300\text{ m}$ water depth, $0.5\text{--}3.0\text{ m}$ above $z_{\text{bed}}$, strictly inside the wet interior mask. Prior to hatching, individuals remain stationary in stage `:egg`. Hatch times for a single contiguous annual cohort spanning 1 January to 30 April ($\text{DOY } 1\text{--}120$) are drawn from a truncated cumulative Normal distribution ($\sigma = 20.0\text{ d}$) whose modal hatch day shifts earlier in warmer benthic water and later in colder water via a Boltzmann--Arrhenius rate factor [@kuhn2011]:
 
 $$r(\bar{T}_{\text{bed}}) = \exp\!\left[-\frac{E_a}{k_B}\left(\frac{1}{\max(270.0,\, \bar{T}_{\text{bed}} + 273.15)} - \frac{1}{T_{\text{ref}} + 273.15}\right)\right],$$
@@ -185,7 +191,7 @@ $$\mu(\bar{T}_{\text{bed}}) = \mathrm{clamp}\!\left(\frac{60.0}{r(\bar{T}_{\text
 
 where $E_a = 0.55\text{ eV}$ ($Q_{10} \approx 2.34$ at $3\,^\circ\text{C}$), $k_B = 8.617333 \times 10^{-5}\text{ eV K}^{-1}$, $T_{\text{ref}} = 3.0\,^\circ\text{C}$, and $\bar{T}_{\text{bed}}$ is the local annual-mean bottom temperature sampled from the hydrodynamic store. If the configured tracking horizon cannot accommodate the hatch window plus a minimum pelagic window ($150\text{ d}$), the model raises an explicit error rather than silently shifting hatching out of season.
 
-#### B. Post-Hatch Ascent and Context-Dependent Diel Vertical Migration (DVM)
+### B. Post-Hatch Ascent and Context-Dependent Diel Vertical Migration (DVM)
 Newly hatched Zoea I larvae exhibit strong negative geotaxis and positive phototaxis [@sulkin1984; @forward1988; @epifanio2016], swimming upward toward the epipelagic surface mixed layer ($z_{\text{target}} = -10.0\text{ m}$) with velocity:
 
 $$w_{\text{ascent}}(z) = w_{\text{ascent,max}} \tanh\!\left(\frac{z_{\text{target}} - z}{L_{\text{relax}}}\right),$$
@@ -204,7 +210,7 @@ where $\alpha_{\text{turb}} \in [0, 1]$ represents turbidity light attenuation a
 | **Megalopa** | $-120.0\text{ m}$ | $-60.0\text{ m}$ | $5.0\text{ mm s}^{-1}$ | Deep CIL staging and seabed search |
 | **Instar I (Settled)** | $z_{\text{bed}}$ | $z_{\text{bed}}$ | $0.0\text{ mm s}^{-1}$ | Benthic nursery recruit |
 
-#### C. Arrhenius Degree-Day Accumulation, Calendar Gate, and Poisson-CDF Ecdysis
+### C. Arrhenius Degree-Day Accumulation, Calendar Gate, and Poisson-CDF Ecdysis
 After hatching, each pelagic stage accumulates physiological degree-days relative to $T_0 = -1.5\,^\circ\text{C}$ [@kuhn2011] scaled by the Arrhenius factor and anchored at $(T_{\text{ref}} - T_0) = 4.5\,^\circ\text{C}\cdot\text{d day}^{-1}$, resetting to zero at each ecdysis:
 
 $$DD_{\text{stage}}(t) = \int_{t_{\text{molt}}}^{t} (T_{\text{ref}} - T_0)\,r\!\left(T(\boldsymbol{x}(\tau), \tau)\right)\,d\tau.$$
@@ -219,21 +225,21 @@ Stage transitions (`zoea1` $\to$ `zoea2` $\to$ `megalopa` $\to$ competent) are g
 
 Below $\sim 6\,^\circ\text{C}$ the thermal requirement binds ($270\,^\circ\text{C}\cdot\text{d} / 36\text{ d} = 7.5\,^\circ\text{C}\cdot\text{d day}^{-1}$, corresponding to $T = 6.0\,^\circ\text{C}$), lengthening pelagic stages in cold water; above $\sim 6\,^\circ\text{C}$ the calendar floor binds and developmental rate saturates, preventing unphysically short stages.
 
-#### D. Pelagic Survival Envelope and Over-Age Penalty
+### D. Pelagic Survival Envelope and Over-Age Penalty
 Instantaneous pelagic mortality combines a stage-specific baseline hazard scaled by a quadratic thermal penalty around the pelagic survival optimum $T_{\text{opt}} = 11.0\,^\circ\text{C}$ ($\sigma_T = 3.5\,^\circ\text{C}$; [@ouellet2018]) with a linear developmental over-age penalty once a larva exceeds $d_{\max} = 84.0\text{ d}$ in a single stage:
 
 $$\mu_{\text{pelagic}}(T, d) = h_{\text{base,stage}}\!\left[1 + \frac{1}{2}\left(\frac{T - T_{\text{opt}}}{\sigma_T}\right)^2\right] + 0.05\,\frac{\max(0,\, d - d_{\max})}{10.0}.$$
 
 In the connectivity-focused production configuration (`configs/snowcrab.toml`), pelagic baseline natural mortality is set to `[0.0, 0.0, 0.0]` (retaining the over-age arrest penalty and benthic settlement-habitat mortality) so cohort fate isolates physical advection, developmental competence, and nursery habitat suitability; full pelagic mortality (`[0.020, 0.020, 0.015] d^-1` with individual frailty $\text{CV}_{\text{mortality}} = 0.25$; [@rumrill1990]) remains configurable for absolute survival budgets.
 
-#### E. Tidally Filtered Benthic Settlement Suitability
+### E. Tidally Filtered Benthic Settlement Suitability
 Because semi-diurnal $M_2$ internal tides displace the thermocline over $12.42\text{ h}$ ($44{,}712\text{ s}$), seabed temperature is smoothed with an exponential low-pass filter:
 
 $$\bar{T}_{\text{bed}}(t + \Delta t) = (1 - \alpha)\bar{T}_{\text{bed}}(t) + \alpha T_{\text{bed}}(t), \qquad \alpha = \mathrm{clamp}\!\left(\frac{\Delta t}{44712},\, 0.005,\, 1.0\right).$$
 
 Competent megalopae settle into Instar I (`:instar1_settled`) when seabed depth satisfies $-500.0\text{ m} \le z_{\text{bed}} \le -10.0\text{ m}$ and $\bar{T}_{\text{bed}} \le 7.0\,^\circ\text{C}$ (evaluated probabilistically with Beta-distributed suitability dispersion, $\text{CV}_{\text{settlement}} = 0.25$; [@dionne2003]). Competent larvae encountering unsuitable substrate depth or warm bottom water ($> 7.0\,^\circ\text{C}$) experience settlement mortality (`:settled_unsuitable`).
 
-### 2.5 Climate Perturbation Framework
+## 2.5 Climate Perturbation Framework
 
 To evaluate sensitivity to projected Northwest Atlantic warming [@saba2016; @brickman2018; @oneill2016; @hobday2016], the package implements vertical temperature and salinity anomaly profiles across five benchmark regimes distributed over an epipelagic mixing scale $H_{\text{mix}} = 30.0\text{ m}$:
 
@@ -247,9 +253,9 @@ $$\Delta T(z) = \Delta T_{\text{deep}} + (\Delta\text{SST} - \Delta T_{\text{dee
 | **S3** (`ssp585`) | CMIP6 SSP5-8.5 (2050) | $+3.5$ | $+1.9$ | $-0.85$ | $1.20\times$ |
 | **S4** (`mhw`) | Transient Category IV Marine Heatwave | $+3.5$ | $+0.2$ | $-0.10$ | $0.80\times$ |
 
-### 2.6 Spatial Metrics, Administrative CFA Polygons, and Analytical Infrastructure
+## 2.6 Spatial Metrics, Administrative CFA Polygons, and Analytical Infrastructure
 
-Release and settlement locations are classified into Fisheries and Oceans Canada management zones via Jordan-curve horizontal ray-casting against exact administrative polygon vertices (`docs/cfanorth.dat`, 15 vertices; `docs/cfasouth.dat`, 26 vertices; `docs/cfa4x.dat`, 28 vertices), plus a catch-all `Outside / Offshore` stratum for continental slope and adjacent shelf waters:
+Release and settlement locations are classified into Fisheries and Oceans Canada management zones via Jordan-curve horizontal ray-casting against exact administrative polygon vertices (`data/cfanorth.dat`, 15 vertices; `data/cfasouth.dat`, 26 vertices; `data/cfa4x.dat`, 28 vertices), plus a catch-all `Outside / Offshore` stratum for continental slope and adjacent shelf waters:
 
 - **CFA North (CFAs 20--22)**: Eastern Cape Breton and Cabot Strait shelf;
 - **CFA South (CFAs 23--24)**: Middle and Eastern Scotian Shelf;
@@ -262,18 +268,18 @@ $$P_{ij} = \frac{\sum_{p \in (i \to j)} S_p(t_{\text{end}})}{\sum_{k}\sum_{p \in
 
 with self-retention $S_i = P_{ii}$ and cross-boundary export $E_i = \sum_{j \ne i} P_{ij}$. Complementing the transition matrix, the analysis module computes gridded Eulerian mean velocity and effective Taylor eddy diffusivity fields, gridded settlement density, thermal exposure maps, and cohort-level stage progression diagnostics. All outputs are archived in Zstd-compressed Zarr (`particle_tracking.zarr`, `larval_dispersal_analysis.zarr`), NetCDF4 (`larval_dispersal_analysis.nc`), shelf-aligned $35^\circ$-rotated `CairoMakie` figures, and a standalone interactive HTML5/Leaflet.js dashboard (`interactive_larval_tracks.html` paired with a zlib-compressed `.data.zz` sidecar).
 
-### 2.7 Explicit Modeling Assumptions and Scope Boundaries
+## 2.7 Explicit Modeling Assumptions and Scope Boundaries
 
 Every biophysical model substitutes tractable mathematical proxies for unresolved physical and ecological processes. Grouping the assumptions explicitly clarifies where model outputs represent physical transport constraints and where they depend on operational simplifications.
 
-#### Physical and Hydrodynamic Assumptions
+### Physical and Hydrodynamic Assumptions
 - **Hydrostatic Boussinesq dynamics at $2.0\text{ km}$**: Vertical accelerations are neglected relative to buoyancy and gravity, and eddies smaller than the grid scale ($\lesssim 4\text{--}6\text{ km}$ effective resolution) are parameterized through constant horizontal viscosity/diffusivity and a sub-grid random walk ($\kappa_h = 10\text{ m}^2\text{ s}^{-1}$, $\kappa_v = 10^{-4}\text{ m}^2\text{ s}^{-1}$). If sub-mesoscale fronts or narrow coastal jets dominate local retention in a bay, the $2.0\text{ km}$ field will smooth those pathways.
 - **3-hourly Eulerian archiving**: Archiving $(u, v, w, T, S)$ every $3\text{ h}$ resolves semidiurnal tides ($M_2 = 12.42\text{ h}$) and inertial oscillations ($T_f \approx 17.1\text{ h}$), assuming linear temporal interpolation between snapshots introduces negligible phase error for $5\text{ min}$ particle steps. High-frequency internal waves and storm-driven surface bursts shorter than $3\text{ h}$ are smoothed.
 - **No double-counted tides**: Barotropic tides ($M_2, S_2, N_2$) enter through `TethysFlow`'s TPXO9 boundary forcing and are read directly from `hydrodynamics.zarr`; `TethysDrift` adds no separate analytic tidal velocity.
 - **Mass-conserving vertical dispersion**: Sub-grid vertical mixing includes the Visser [-@visser1997] pseudo-drift term $\partial \kappa_v / \partial z$ so particles do not accumulate artificially in low-diffusivity pycnoclines.
 - **Hard shoreline and $50\text{ km}$ sponge boundaries**: Particles cannot step onto Natural Earth 10m land polygons (verified $0\%$ land occupancy) and are halted immediately (`:off_domain`) upon entering the $50\text{ km}$ lateral relaxation sponge, assuming larvae that exit into the boundary relaxation band do not re-enter the shelf interior.
 
-#### Biological and Behavioral Assumptions
+### Biological and Behavioral Assumptions
 - **Passive horizontal advection**: Horizontal larval swimming speeds ($< 5\text{ mm s}^{-1}$) are small relative to shelf currents ($0.10\text{--}0.50\text{ m s}^{-1}$); active movement is restricted to vertical ascent and stage-dependent DVM. If competent megalopae orient horizontally toward chemical or acoustic seabed cues over kilometer scales, actual shoreward settlement could exceed modeled rates.
 - **Fixed diurnal DVM schedule**: Vertical swimming tracks prescribed stage-specific daytime and nighttime depths without dynamic behavioral plasticity (e.g., active avoidance of warm surface layers, predators, or prey-patch tracking) beyond CIL/turbidity bounds.
 - **Temperature-controlled, food-unlimited development**: Stage progression depends solely on in-situ temperature via the Arrhenius degree-day integral and calendar floor; phytoplankton bloom timing and zooplankton prey availability are assumed non-limiting during the pelagic phase.
@@ -281,17 +287,39 @@ Every biophysical model substitutes tractable mathematical proxies for unresolve
 - **Zero background pelagic predation in connectivity mode**: The baseline production run sets `larval_baseline_hazards = [0.0, 0.0, 0.0]` so $P_{ij}$ isolates physical transport, developmental competence, and settlement-habitat filtering. Absolute recruit survival requires enabling the stage-specific pelagic mortality rates (`[0.020, 0.020, 0.015] d^-1`) and accounting for spatial predation heterogeneity.
 - **Depth and temperature as settlement habitat proxies**: Benthic suitability is evaluated solely from seabed depth ($-500\text{ to }-10\text{ m}$) and $M_2$-filtered bottom temperature ($\bar{T}_{\text{bed}} \le 7.0\,^\circ\text{C}$), omitting substrate grain size (mud/silt preference) and density-dependent benthic cannibalism by older instars [@dionne2003].
 
-#### Spatial and Statistical Assumptions
+### Spatial and Statistical Assumptions
 - **Uniform seabed seeding**: The baseline cohort seeds $n = 600$ larvae uniformly across wet shelf seabed ($50\text{--}300\text{ m}$) to map *potential* physical connectivity rather than *realized* demographic flux; weighting source zones by survey ovigerous female biomass is required for stock-level recruitment forecasts.
 - **One-way offline coupling**: Larvae act as passive biological tracers that experience ocean physics without feeding back on water-column properties or competing with one another.
 
+## 2.8 Numerical implementation and reproducibility
+
+The tracker advances each particle with the Euler--Maruyama update of Section 2.3 at $\Delta t = 300\text{ s}$ and archives every $6\text{ h}$. Horizontal and vertical positions are bounded by absorbing seabed and surface conditions; a candidate step that would cross a land polygon is rejected and the particle is resampled within the wet cell, while a step into the lateral sponge is terminal. Stage transitions are evaluated daily from the accumulated degree-day integral and the calendar gate. Because the thermal hazard is a continuous function of the Poisson CDF, the per-step transition probability is integrated over the step rather than applied as a single daily coin flip.
+
+The flow field is streamed through a two-snapshot sliding window, so memory is bounded by two $719 \times 640 \times 23$ `Float32` slices rather than the full 4137-snapshot archive. Spatial interpolation is trilinear with wet-corner renormalization and temporal interpolation is linear. These choices are exposed in `src/driver.jl` and `src/data/store_reader.jl` rather than hidden in a library call.
+
+A run is specified by a TOML configuration and an ocean store path:
+
+```bash
+julia --project=. TethysDriftRun.jl --config=configs/snowcrab.toml --all
+```
+
+The manuscript is built with the project Makefile:
+
+```bash
+make figures   # regenerate demonstration figures in media/
+make pdf       # pandoc + pdflatex -> TethysDrift.pdf
+make html      # standalone HTML
+```
+
+The CFA boundary polygons used for source and destination classification are stored in `data/cfa4x.dat`, `data/cfanorth.dat`, and `data/cfasouth.dat`. Figure assets are stored in `media/`. The build targets require Julia for the figure script and pandoc plus a LaTeX installation for the PDF.
+
 ---
 
-## 3. Results (Sketch)
+# 3. Results
 
-*Note: Section 3.1--3.3 report verified empirical outputs from the production baseline climatology run (`configs/snowcrab.toml`, `2020-01-01` start, $n = 600$, zero land crossings, $50\text{ km}$ boundary margin). Section 3.4 outlines the companion behavioral-ablation and CMIP6 warming experiments to be executed under this unified `270 DD` Arrhenius/Poisson-CDF formulation; earlier preliminary numbers computed under the superseded cumulative `65/130/200 DD` parameterization have been retired and are not quoted.*
+*Note: Sections 3.1--3.3 report verified empirical outputs from the production baseline climatology run (`configs/snowcrab.toml`, `2020-01-01` start, $n = 600$, zero land crossings, $50\text{ km}$ boundary margin). Section 3.4 outlines the companion behavioral-ablation and CMIP6 warming experiments to be executed under this unified `270 DD` Arrhenius/Poisson-CDF formulation; earlier preliminary numbers computed under the superseded cumulative `65/130/200 DD` parameterization have been retired and are not quoted.*
 
-### 3.1 Baseline Hydrodynamic Regime
+## 3.1 Baseline Hydrodynamic Regime
 
 Under contemporary seasonal forcing (`2020-01-01` through `2021-06-01`, $517\text{ d}$ post-spinup), the $2.0\text{ km}$ `TethysFlow` realization reproduces the primary circulation and stratification features of the Scotian Shelf:
 
@@ -299,7 +327,7 @@ Under contemporary seasonal forcing (`2020-01-01` through `2021-06-01`, $517\tex
 - bank-scale tidal mixing over Browns, Western, and Sable Island Banks contrasting with persistent seasonal stratification and Cold Intermediate Layer preservation over Emerald, LaHave, and central shelf basins;
 - seasonal warming of the surface mixed layer from winter minima through late-summer maxima while deeper shelf basins retain cold CIL water suitable for benthic snow crab settlement.
 
-### 3.2 Baseline Larval Phenology, Transport, and Cohort Fate
+## 3.2 Baseline Larval Phenology, Transport, and Cohort Fate
 
 Across the $n = 600$ benthic shelf cohort released under baseline climatology (`start_date = 2020-01-01`, `DOY 1`), all particles reached a terminal fate by day $264.5$ (21 September 2020):
 
@@ -318,7 +346,7 @@ Across the $n = 600$ benthic shelf cohort released under baseline climatology (`
 
 The realized PLD ($146.9 \pm 12.8\text{ d}$, spanning late spring through mid-autumn settlement) aligns with the coupled Arrhenius thermal gate and `[36, 36, 42] d` calendar floor under a mean pelagic exposure of $6.49\,^\circ\text{C}$, and matches empirical Scotian Shelf observations of megalopal abundance and benthic settlement between late spring and autumn.
 
-### 3.3 Baseline Inter-CFA Demographic Connectivity
+## 3.3 Baseline Inter-CFA Demographic Connectivity
 
 Classifying the $266$ successfully settled recruits against the exact DFO CFA boundary polygons yields the baseline transition probability matrix $P_{ij}$ (with recruit counts in parentheses):
 
@@ -335,18 +363,36 @@ Three structural patterns emerge from the baseline matrix:
 - **Asymmetric downstream connectivity from CFA North**: Only $26.7\%$ of settled recruits originating in CFA North remain within CFA North; the majority are advected southwestward into CFA South ($33.3\%$) or exported to adjacent offshore/slope grounds ($40.0\%$), with no direct single-generation recruits reaching CFA 4X ($0.0\%$).
 - **Recirculation and retention in CFA 4X**: Settled recruits originating in CFA 4X exhibit high local retention ($71.4\%$), alongside a notable $28.6\%$ northeastward return to CFA South driven by deep sub-surface recirculation and bank/basin gyre dynamics, while CFA South supplies a modest $8.3\%$ downstream subsidy into CFA 4X.
 
-### 3.4 Planned Behavioral-Ablation and Climate-Scenario Experiments (Sketch)
+## 3.4 Planned behavioral-ablation and climate-scenario experiments
 
 To complete the full experimental matrix under the harmonized `270 DD` Arrhenius/Poisson-CDF formulation, two companion ensembles will be executed and archived alongside `S0`:
 
 - **Behavioral ablation suite** (against baseline `S0` hydrodynamics): passive surface drifters ($z = -5\text{ m}$), passive mid-depth drifters ($z = -40\text{ m}$), active DVM without BBL attenuation, and full active DVM + BBL + sinking (`S0`), quantifying the exact fractional increase in shelf retention attributable to vertical shear exploitation and megalopal deepening.
 - **CMIP6 climate perturbation suite** (`S1` SSP1-2.6, `S2` SSP2-4.5, `S3` SSP5-8.5, and `S4` Category IV MHW): re-running both `TethysFlow` stratification anomalies and `TethysDrift` cohorts to quantify changes in (i) realized PLD under the calendar-floor saturation limit ($114\text{ d}$ minimum), (ii) over-age arrest vs. unsuitable benthic settlement mortality, and (iii) shifts in inter-CFA connectivity $P_{ij}$ and southern nursery contraction in CFA 4X.
 
+## 3.5 Figure products and diagnostic outputs
+
+Three contextual figures accompany the model description. The seasonal-cycle diagram summarizes the annual coincidence of hatching, pelagic development, settlement, and fishery activity that the phenology model encodes (Figure 1). The Northwest Atlantic circulation figure places the Scotian Shelf within the larger Gulf Stream--Labrador Current system whose warm-core rings and shelf-break jets supply the boundary forcing (Figure 2). The consolidated Maritimes figure shows the bathymetric landmarks and CFA boundaries against which source and destination strata are classified (Figure 3).
+
+![Annual biological and management seasonal cycles of Scotian Shelf snow crab.](media/snowcrab_seasonal_cycles.png){#fig:seasonal width=85%}
+
+![Northwest Atlantic and Maritimes regional circulation, bathymetry, and warm-core ring pathways.](media/nw_atlantic_maritimes_circulation.png){#fig:circulation width=85%}
+
+![Scotian Shelf circulation, bathymetric landmarks, and administrative Crab Fishing Area (CFA) boundaries.](media/maritimes_consolidated_circulation_areas.png){#fig:cfa width=85%}
+
+The source and destination strata are defined by the exact DFO polygon vertices stored in `data/cfa4x.dat`, `data/cfanorth.dat`, and `data/cfasouth.dat` (Figure 4). Classifying the 266 settled recruits against these polygons produces the baseline transition matrix of Section 3.3 (Figure 5).
+
+![Crab Fishing Area boundary polygons used to classify release and settlement locations.](media/cfa_domains.png){#fig:cfadomains width=75%}
+
+![Baseline inter-CFA transition probabilities among CFA North, CFA South, CFA 4X, and the outside/offshore stratum. Rows are source strata and columns are destination strata; each row sums to one.](media/connectivity_matrix.png){#fig:connectivity width=65%}
+
+The production pipeline additionally writes 18 shelf-aligned diagnostic PNGs, the Zarr and NetCDF analysis archives, and the interactive dashboard described in Appendix B.3. Together these products separate three classes of output: physical fields (velocity, diffusivity, stratification, bottom temperature), biological state (stage, degree-days, depth, survival), and management-relevant summaries ($P_{ij}$, $S_i$, $E_i$). The connectivity summaries are the only outputs that depend simultaneously on all three model layers, and they are therefore the ones reported with explicit counts and denominators in Section 3.3.
+
 ---
 
-## 4. Discussion (Sketch)
+# 4. Discussion
 
-### 4.1 Biophysical Mechanisms of Shelf Retention and Connectivity
+## 4.1 Biophysical Mechanisms of Shelf Retention and Connectivity
 
 The baseline trajectories illustrate that snow crab dispersal across the Scotian Shelf is neither purely diffusive nor a simple unidirectional conveyor belt. Although the mean Nova Scotia Current flows southwestward, net settled displacement ($147.5 \pm 88.5\text{ km}$) remains substantially shorter than the displacement expected from unattenuated surface drift over a $\sim 147\text{ d}$ pelagic duration. Three physical--biological interactions account for this retention:
 
@@ -354,14 +400,14 @@ The baseline trajectories illustrate that snow crab dispersal across the Scotian
 - **Topographic gyres and tidal rectification**: Anticyclonic circulation over shallow banks (Western, Sable Island, Browns) and cyclonic recirculation in inner basins (Emerald, LaHave) trap settling megalopae over cold shelf depressions, explaining the high self-retention in CFA South ($0.759$) and CFA 4X ($0.714$) and the localized return transport from CFA 4X into CFA South ($0.286$).
 - **Boundary export and nursery filtering**: Roughly $29.3\%$ of released larvae exit across the $50\text{ km}$ lateral boundary sponge (primarily offshore across the shelf break or southwestward toward the Gulf of Maine), while another $26.3\%$ reach competence over unsuitable warm or shallow substrates, underscoring that physical transport alone overestimates realized recruitment unless paired with benthic habitat filtering.
 
-### 4.2 Phenological Alignment, the Thermal Squeeze Hypothesis, and Range Contraction
+## 4.2 Phenological Alignment, the Thermal Squeeze Hypothesis, and Range Contraction
 
 Under progressive ocean warming, stenothermal shelf crustaceans face a dual *thermal squeeze* operating across both the pelagic and benthic phases:
 
 - **Pelagic compression and calendar saturation**: Because per-stage degree-day development accelerates with temperature until hitting the calendar floor (`[36, 36, 42] d`, total $\ge 114\text{ d}$), moderate warming reduces PLD and contracts horizontal dispersal kernels, potentially weakening downstream subsidies from CFA North and CFA South into CFA 4X. Under extreme epipelagic warming or marine heatwaves, surface temperatures exceeding $T_{\text{opt}} + \sigma_T$ elevate pelagic thermal stress unless larvae depress their nocturnal vertical migration into cooler sub-surface layers.
 - **Benthic nursery contraction**: Even when megalopae survive the pelagic phase, bottom warming above the $6\text{--}7\,^\circ\text{C}$ settlement threshold in shallow and southwestern grounds (CFA 4X) converts previously viable nurseries into mortality sinks (`:settled_unsuitable`). This dual mechanism offers a testable, mechanistic explanation for empirical survey observations of northeastward distribution shifts and declining southern recruitment on the Scotian Shelf [@boudreau2011; @choi2012].
 
-### 4.3 Implications for Ecology, Stock Assessment, and Spatial Management
+## 4.3 Implications for Ecology, Stock Assessment, and Spatial Management
 
 Distinguishing structural findings (driven by shelf geometry, mean circulation, and thermal thresholds) from scenario-dependent sensitivities yields four operational implications for Scotian Shelf snow crab assessment and spatial management:
 
@@ -370,7 +416,7 @@ Distinguishing structural findings (driven by shelf geometry, mean circulation, 
 - **Mid-shelf retention hubs and MPA design**: CFA South retains $75.9\%$ of its settled recruits and also receives recruits from both CFA North ($0.333$) and CFA 4X ($0.286$). Cold inner- and mid-shelf basins and bank flanks within CFA South function as persistent biophysical retention hubs where spatial protections (such as seasonal benthic gear restrictions during peak June--September megalopal settlement and Instar I recruitment) can protect multi-area recruitment capacity.
 - **Direct coupling to population assessment (`TethysBio`)**: Because `TethysDrift` and `TethysBio` share identical physiological degree-day, calendar-gate, and survival formulations, the transition matrix $P_{ij}$ can be supplied directly as an explicit spatial recruitment operator in stock-assessment and ecosystem models rather than relying on static stock--recruit curves that ignore circulation variability.
 
-### 4.4 Weaknesses, Structural Limitations, and Priorities for Validation
+## 4.4 Weaknesses, Structural Limitations, and Priorities for Validation
 
 A candid evaluation of model weaknesses defines where the current framework is reliable (diagnostic transport pathways, relative retention patterns, and thermal-threshold sensitivities) and where it should not be over-interpreted as an absolute recruitment forecast:
 
@@ -385,13 +431,19 @@ A candid evaluation of model weaknesses defines where the current framework is r
 
 ---
 
-## 5. Conclusions (Sketch)
+# 5. Conclusions
 
 This study establishes an auditable, decoupled biophysical modeling framework (`TethysFlow`--`TethysDrift`) for snow crab (*Chionoecetes opilio*) larval dispersal and demographic connectivity across the Scotian Shelf, harmonized in biological rate laws with `TethysBio`. Under verified baseline climatology with exact Natural Earth 10m shoreline masking (zero land crossings) and $50\text{ km}$ lateral sponge stopping, spring-hatched larvae (median 18 February) experience a realized pelagic duration of $146.9 \pm 12.8\text{ d}$, disperse a mean of $147.5 \pm 88.5\text{ km}$, and settle successfully at a rate of $44.3\%$ between May and September. Inter-regional connectivity is characterized by strong self-retention in CFA South ($0.759$) and CFA 4X ($0.714$), pronounced southwestward export from CFA North to CFA South ($0.333$), and localized return circulation from CFA 4X to CFA South ($0.286$). Completing the companion behavioral-ablation and CMIP6 warming ensembles under this unified formulation will quantify how projected upper-ocean and benthic warming reshape these source--sink pathways and inform adaptive spatial management across Atlantic Canada.
 
 ---
 
-## 6. References
+# Data and code availability
+
+The TethysDrift source, configuration files, CFA boundary polygons (`data/cfa*.dat`), manuscript figures (`media/`), and this manuscript are maintained in the TethysDrift repository. The hydrodynamic store is external input produced by TethysFlow and is read-only; it is not redistributed with the package. Interactive results are published at the project GitHub Pages site. The Julia environment is pinned by `Manifest.toml`, and the manuscript is built by the project Makefile.
+
+---
+
+# 6. References
 
 ::: {#refs}
 :::
@@ -400,11 +452,11 @@ This study establishes an auditable, decoupled biophysical modeling framework (`
 
 ---
 
-## Appendix A: Empirical Parameter Audit
+# Appendix A: Empirical Parameter Audit
 
 The table below audits the active `TethysDrift` production parameters (`configs/snowcrab.toml`) against the snow crab biological literature [@incze1987; @lovrich1995; @saintemarie1999; @dionne2003; @kuhn2011; @epifanio2016; @ouellet2018].
 
-### A.1 Phenology, Hatching, and Molting
+## A.1 Phenology, Hatching, and Molting
 
 | Parameter / Process | Production Setting (`snowcrab.toml`) | Empirical Benchmark | Assessment |
 | :--- | :--- | :--- | :--- |
@@ -414,7 +466,7 @@ The table below audits the active `TethysDrift` production parameters (`configs/
 | **Calendar floor** | `[0, 36, 36, 42] d` (`intermolt_days_larval`) | Minimum observed stage durations [@ouellet2018] | Complementary to thermal gate; rate saturates near $6\,^\circ\text{C}$ ($270/36 = 7.5\,^\circ\text{C}\cdot\text{d day}^{-1}$). |
 | **Individual molt dispersion** | Mean-preserving lognormal, $\text{CV}_{\text{molt}} = 0.25$ | Individual developmental heterogeneity | Strictly positive, mean-preserving, fixed quantile per larva (prevents stage oscillation). |
 
-### A.2 Vertical Movement, Mortality, and Settlement
+## A.2 Vertical Movement, Mortality, and Settlement
 
 | Parameter / Process | Production Setting (`snowcrab.toml`) | Empirical Benchmark | Assessment |
 | :--- | :--- | :--- | :--- |
@@ -427,9 +479,9 @@ The table below audits the active `TethysDrift` production parameters (`configs/
 
 ---
 
-## Appendix B: Software Architecture, Configuration, and Operational Workflows
+# Appendix B: Software Architecture, Configuration, and Operational Workflows
 
-### B.1 Package Module Structure
+## B.1 Package Module Structure
 
 | Source Path | Responsibility | Key Exports / Entry Points |
 | :--- | :--- | :--- |
@@ -441,7 +493,7 @@ The table below audits the active `TethysDrift` production parameters (`configs/
 | `src/driver.jl` | End-to-end segmented pipeline, sliding-window 4D flow interpolator, stitched coastline rasterization, 50 km domain-interior guard | `run_segment_tracking`, `run_segment_metrics`, `run_segment_visualize`, `render_all_figures` |
 | `src/output/{visualization,biology_diagnostics}.jl` & `src/output/figures/*.jl` | Shelf-aligned `CairoMakie` diagnostics and standalone HTML5/Leaflet.js dashboard | `plot_particle_trajectories`, `plot_connectivity_matrix`, `plot_molt_progression`, `export_interactive_tracks_html` |
 
-### B.2 Production CLI Execution and Reproducibility
+## B.2 Production CLI Execution and Reproducibility
 
 Production runs are driven by `TethysDriftRun.jl` against a version-controlled TOML configuration (`configs/snowcrab.toml` or `configs/default.toml`):
 
@@ -459,7 +511,30 @@ julia --project=. TethysDriftRun.jl --config=configs/snowcrab.toml --hydro-file=
 julia --project=. test/runtests.jl
 ```
 
-### B.3 Interactive Dashboard and Static Diagnostics
+## B.3 Interactive Dashboard and Static Diagnostics
 
 - **Static diagnostics**: Segment 8 renders 18 shelf-aligned ($35^\circ$-rotated) `CairoMakie` PNG figures covering larval trajectories, DVM profiles, settlement density, empirical velocity/diffusivity fields, regional CFA connectivity matrices, thermal exposure, molt progression, degree-day growth, survival curves, and Eulerian hydrodynamic fields (advection, tracers, stratification, cross-sections, station time series, Hovmöller depth--time profiles, bottom temperature, and T--S diagrams).
-- **Interactive Leaflet.js dashboard**: `export_interactive_tracks_html` writes a paired HTML5 shell (`interactive_larval_tracks.html`) and RFC 1950 zlib-compressed sidecar (`interactive_larval_tracks.data.zz`, decimated to `max_points_per_track = 550` with `preferCanvas: true`). Features include ESRI Ocean / CartoDB Dark basemaps, playback scrubbing (`Space`, arrow keys, `1x--16x`), outcome and life-stage filters (including pre-hatch `:egg`), single-click `n`-nearest release divergence inspection (`Click-Map Nearest Releases`), individual larva dropdown focus with depth/temperature sparkline and CSV export, and floating hover tooltips. Local viewing (`file://` picker or `python -m http.server`) and orphan `gh-pages` deployment instructions are documented in [`docs/github_pages.md`](github_pages.md).
+- **Interactive Leaflet.js dashboard**: `export_interactive_tracks_html` writes a paired HTML5 shell (`interactive_larval_tracks.html`) and RFC 1950 zlib-compressed sidecar (`interactive_larval_tracks.data.zz`, decimated to `max_points_per_track = 550` with `preferCanvas: true`). Features include ESRI Ocean / CartoDB Dark basemaps, playback scrubbing (`Space`, arrow keys, `1x--16x`), outcome and life-stage filters (including pre-hatch `:egg`), single-click `n`-nearest release divergence inspection (`Click-Map Nearest Releases`), individual larva dropdown focus with depth/temperature sparkline and CSV export, and floating hover tooltips. Local viewing (`file://` picker or `python -m http.server`) and orphan `gh-pages` deployment instructions are documented in [`README.md`](README.md).
+
+---
+
+# Appendix C: Principal symbols
+
+| Symbol | Meaning | Units |
+| :--- | :--- | :--- |
+| $\boldsymbol{x}_p = (\lambda_p, \phi_p, z_p)$ | Particle position (longitude, latitude, depth) | deg, deg, m |
+| $\boldsymbol{u}_h = (u, v)$ | Horizontal velocity | m s$^{-1}$ |
+| $w$ | Vertical velocity | m s$^{-1}$ |
+| $T, S$ | Temperature and salinity | °C, PSU |
+| $\kappa_h, \kappa_v$ | Horizontal and vertical eddy diffusivity | m$^2$ s$^{-1}$ |
+| $z_{\text{bed}}, T_{\text{bed}}$ | Seabed depth and bottom temperature | m, °C |
+| $\bar{T}_{\text{bed}}$ | $M_2$-filtered bottom temperature | °C |
+| $DD_{\text{stage}}$ | Accumulated degree-days in the current stage | °C·d |
+| $D_{\text{req}}$ | Degree-day requirement per stage (270) | °C·d |
+| $T_0$ | Degree-day base temperature ($-1.5$) | °C |
+| $h_0$ | Poisson-CDF ecdysis hazard scale (0.35) | d$^{-1}$ |
+| $d_{\max}$ | Over-age penalty onset (84) | d |
+| $H_{i,t}$ | Normalized viable habitat for stage $i$ | -- |
+| $P_{ij}$ | Source $i$ to destination $j$ transition probability | -- |
+| $S_i, E_i$ | Self-retention and export of stratum $i$ | -- |
+| $\chi$ | Simpson--Hunter stratification parameter | -- |
