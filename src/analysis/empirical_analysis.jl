@@ -581,9 +581,12 @@ function load_cfa_polygons(
     intersect_coastline::Bool = false
 )
     search_dirs = String[String(dir_path)]
+    pkg_data = normpath(joinpath(@__DIR__, "..", "..", "data"))
     pkg_docs = normpath(joinpath(@__DIR__, "..", "..", "docs"))
-    if pkg_docs != String(dir_path)
-        push!(search_dirs, pkg_docs)
+    for d in (pkg_data, pkg_docs)
+        if d != String(dir_path) && !(d in search_dirs)
+            push!(search_dirs, d)
+        end
     end
 
     resolved_dir = nothing
@@ -703,6 +706,91 @@ function get_strata_buffered_envelope(
 end
 
 """
+    compute_release_hsi(
+        trajectories::NamedTuple;
+        min_depth::Real = -500.0,
+        max_depth::Real = -10.0,
+        max_bottom_temp::Real = 7.0
+    ) -> Vector{Float64}
+
+Compute the benthic Habitat Suitability Index (`hsi ∈ [0, 1]`) at each particle's initial
+release site using [`evaluate_settlement_suitability`](@ref) evaluated at
+`(depths[p, 1], temperatures[p, 1])`.
+"""
+function compute_release_hsi(
+    trajectories::NamedTuple;
+    min_depth::Real = -500.0,
+    max_depth::Real = -10.0,
+    max_bottom_temp::Real = 7.0
+)::Vector{Float64}
+    trajs = canonicalize_trajectories(trajectories)
+    n_p = size(trajs.depths, 1)
+    hsi = zeros(Float64, n_p)
+    for p in 1:n_p
+        z0 = Float64(trajs.depths[p, 1])
+        T0 = Float64(trajs.temperatures[p, 1])
+        if isfinite(z0) && isfinite(T0)
+            hsi[p] = evaluate_settlement_suitability(
+                z0, T0;
+                min_depth = min_depth,
+                max_depth = max_depth,
+                max_bottom_temp = max_bottom_temp,
+                stochastic = false,
+                cv_settlement = 0.0
+            ).hsi
+        end
+    end
+    return hsi
+end
+
+"""
+    filter_viable_habitat_trajectories(
+        trajectories::NamedTuple;
+        min_hsi::Real = 0.0,
+        min_depth::Real = -500.0,
+        max_depth::Real = -10.0,
+        max_bottom_temp::Real = 7.0
+    ) -> NamedTuple
+
+Filter a trajectory record to retain only particles released from viable benthic habitat
+(`release_hsi > min_hsi`). Returns a trajectory `NamedTuple` containing the retained
+particle rows plus `release_hsi` and `retained_indices`.
+"""
+function filter_viable_habitat_trajectories(
+    trajectories::NamedTuple;
+    min_hsi::Real = 0.0,
+    min_depth::Real = -500.0,
+    max_depth::Real = -10.0,
+    max_bottom_temp::Real = 7.0
+)
+    trajs = canonicalize_trajectories(trajectories)
+    hsi = compute_release_hsi(
+        trajs;
+        min_depth = min_depth,
+        max_depth = max_depth,
+        max_bottom_temp = max_bottom_temp
+    )
+    keep = findall(x -> x > Float64(min_hsi), hsi)
+    return (
+        lons = trajs.lons[keep, :],
+        lats = trajs.lats[keep, :],
+        depths = trajs.depths[keep, :],
+        temperatures = trajs.temperatures[keep, :],
+        degree_days = trajs.degree_days[keep],
+        degree_days_timeseries = trajs.degree_days_timeseries[keep, :],
+        survival_probability = trajs.survival_probability[keep, :],
+        stages = trajs.stages[keep, :],
+        alive = trajs.alive[keep],
+        settlement_status = trajs.settlement_status[keep],
+        settlement_age = trajs.settlement_age[keep],
+        times = trajs.times,
+        ids = trajs.ids[keep],
+        release_hsi = hsi[keep],
+        retained_indices = keep
+    )
+end
+
+"""
     compute_empirical_connectivity(
         trajectories::NamedTuple;
         strata_definitions::Union{Nothing, AbstractVector{<:NamedTuple}} = nothing,
@@ -739,7 +827,7 @@ function compute_empirical_connectivity(
     strata_definitions::Union{Nothing, AbstractVector{<:NamedTuple}} = nothing,
     strata_classifier::Union{Nothing, Function} = nothing,
     normalize_rows::Bool = true,
-    empty_strata_mode::Symbol = :identity
+    empty_strata_mode::Symbol = :nan
 )
     # 1. Resolve stratum definitions: check input, auto-detect inputs/cfa*.dat, or fallback
     defs = if !isnothing(strata_definitions)
@@ -839,10 +927,29 @@ function compute_empirical_connectivity(
     end
 
     recruitment_connectivity = zeros(Float64, n_strata, n_strata)
+    source_released_counts = zeros(Int, n_strata)
+    per_source_settlement_rate = fill(NaN, n_strata)
+    ci_lower = fill(NaN, n_strata, n_strata)
+    ci_upper = fill(NaN, n_strata, n_strata)
+
     for i in 1:n_strata
         n_rel = sum(counts_unweighted[i, :])
+        source_released_counts[i] = n_rel
+        row_sum = sum(counts[i, :])
         if n_rel > 0
             recruitment_connectivity[i, :] .= counts[i, :] ./ n_rel
+            per_source_settlement_rate[i] = row_sum / n_rel
+        end
+        # 95% Jeffreys Beta(k + 0.5, n - k + 0.5) credible intervals for conditional P_ij
+        if row_sum > 0
+            for j in 1:n_strata
+                k = counts[i, j]
+                a = k + 0.5
+                b = max(0.0, row_sum - k) + 0.5
+                dist_b = Beta(a, b)
+                ci_lower[i, j] = quantile(dist_b, 0.025)
+                ci_upper[i, j] = quantile(dist_b, 0.975)
+            end
         end
     end
 
@@ -852,6 +959,10 @@ function compute_empirical_connectivity(
         matrix = out_matrix,
         counts_matrix = counts,                   # survival-probability-weighted counts
         counts_unweighted = counts_unweighted,    # raw released particle counts
+        source_released_counts = source_released_counts,
+        per_source_settlement_rate = per_source_settlement_rate,
+        ci_lower = ci_lower,                      # 95% Jeffreys lower bound on conditional P_ij
+        ci_upper = ci_upper,                      # 95% Jeffreys upper bound on conditional P_ij
         recruitment_connectivity = recruitment_connectivity, # P_ij = Σ(S_survived) / N_released
         strata_names = strata_names,
         self_retention = self_retention,

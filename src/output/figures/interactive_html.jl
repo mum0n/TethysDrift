@@ -159,6 +159,7 @@ function export_interactive_tracks_html(
                   "Statistics are computed from full-resolution arrays and are unaffected."
         end
 
+        release_hsis = compute_release_hsi(trajs)
         p_entries = String[]
         for p in track_idx
             p_lons = [_json_num(lons[p, t]; digits = 4) for t in time_idx]
@@ -173,6 +174,7 @@ function export_interactive_tracks_html(
                 "id": $(ids[p]),
                 "status": "$(statuses[p])",
                 "alive": $(alive[p]),
+                "release_hsi": $(_json_num(release_hsis[p]; digits = 3)),
                 "settlement_age_days": $(_json_num(ages[p] / 86400.0; digits = 2)),
                 "lons": [$(join(p_lons, ","))],
                 "lats": [$(join(p_lats, ","))],
@@ -878,6 +880,15 @@ function export_interactive_tracks_html(
                 </div>
 
                 <div class="control-section">
+                    <h4>Release Habitat Filter <span class="info-badge" data-tip="Filter trajectories by benthic Habitat Suitability Index (HSI) at their initial release site (depth 10–500 m, bottom T ≤ 7.0 °C, optimal CIL 0.5–3.5 °C).">i</span></h4>
+                    <select id="habitat-filter-select" class="control-select" data-tip="Restrict displayed and click-selected trajectories to larvae released from viable (HSI > 0) or optimal (HSI ≥ 0.5) benthic snow crab habitat.">
+                        <option value="all">All Releases (Full Domain)</option>
+                        <option value="viable">Viable Habitat Only (HSI &gt; 0)</option>
+                        <option value="optimal">Optimal Habitat (HSI ≥ 0.5)</option>
+                    </select>
+                </div>
+
+                <div class="control-section">
                     <h4>Current Stage Filter <span class="info-badge" data-tip="Show only larvae in the selected life stage at the active playback timestep. Ecdysis follows TethysBio's Poisson-CDF daily hazard (270 degree-days per stage above −1.5 °C, h0 = 0.35 day⁻¹).">i</span></h4>
                     <select id="stage-filter-select" class="control-select" data-tip="Restrict map display to larvae currently in the chosen developmental stage at the active timestep.">
                         <option value="all">All Stages</option>
@@ -1125,13 +1136,21 @@ function export_interactive_tracks_html(
         });
 
         let currentStep = 0, isPlaying = false, playSpeed = 1, animTimer = null, showTrails = true;
-        let colorMode = "stage", outcomeFilter = "all", stageFilter = "all", focusParticleId = -1;
+        let colorMode = "stage", outcomeFilter = "all", habitatFilter = "all", stageFilter = "all", focusParticleId = -1;
         let trailWindowDays = 0, trackOpacity = 0.55;
         let nearestCount = 5, clickRadiusKm = 50, clickSelectMode = "start_n";
         let nearestParticleIds = null, lastClickLatLng = null, lastClusterMaxDistKm = 0;
         let headMarkers = [], fullTrackPolylines = [], progressTrackPolylines = [];
         let releaseMarkers = [], settlementMarkers = [];
         let cachedTrackBounds = null;
+
+        function isHabitatIncluded(p) {
+            if (habitatFilter === "all") return true;
+            const h = (p.release_hsi !== undefined && p.release_hsi !== null) ? p.release_hsi : 1.0;
+            if (habitatFilter === "viable") return h > 0.0;
+            if (habitatFilter === "optimal") return h >= 0.5;
+            return true;
+        }
 
         function isValidLatLng(lat, lon) {
             return lat !== null && lon !== null && Number.isFinite(lat) && Number.isFinite(lon);
@@ -1462,8 +1481,9 @@ function export_interactive_tracks_html(
 
             pList.forEach((p, idx) => {
                 const st = p.stages[step];
+                const habOk = isHabitatIncluded(p);
                 const isClusterIncluded = !nearestParticleIds || nearestParticleIds.has(p.id);
-                if (isClusterIncluded) {
+                if (habOk && isClusterIncluded) {
                     if (st === "zoea1") cZ1++;
                     else if (st === "zoea2") cZ2++;
                     else if (st === "megalopa") cMeg++;
@@ -1479,7 +1499,7 @@ function export_interactive_tracks_html(
                 const isStageFiltered = (stageFilter !== "all" && st !== stageFilter);
                 const isFocused = focusParticleId === -1 || focusParticleId === p.id;
 
-                if (isOutcomeFiltered || isStageFiltered || !isFocused || !isClusterIncluded) {
+                if (!habOk || isOutcomeFiltered || isStageFiltered || !isFocused || !isClusterIncluded) {
                     if (headMarkers[idx]) headMarkers[idx].setStyle({ fillOpacity: 0 });
                     if (fullTrackPolylines[idx]) fullTrackPolylines[idx].setStyle({ opacity: 0 });
                     if (progressTrackPolylines[idx]) progressTrackPolylines[idx].setStyle({ opacity: 0 });
@@ -1661,6 +1681,7 @@ function export_interactive_tracks_html(
 
                 const ranked = [];
                 for (const p of currentRun.particles) {
+                    if (!isHabitatIncluded(p)) continue;
                     if (p._firstValid === undefined || p._firstValid < 0) continue;
                     const d = haversineKm(latlng.lat, latlng.lng, p.lats[p._firstValid], p.lons[p._firstValid]);
                     ranked.push({ id: p.id, distKm: d });
@@ -1678,6 +1699,7 @@ function export_interactive_tracks_html(
 
                 const useEnd = (clickSelectMode === "end_r");
                 for (const p of currentRun.particles) {
+                    if (!isHabitatIncluded(p)) continue;
                     const idxRef = useEnd ? p._lastValid : p._firstValid;
                     if (idxRef === undefined || idxRef < 0) continue;
                     const d = haversineKm(latlng.lat, latlng.lng, p.lats[idxRef], p.lons[idxRef]);
@@ -1866,6 +1888,15 @@ function export_interactive_tracks_html(
         document.getElementById('outcome-filter-select').addEventListener('change', function(e) {
             outcomeFilter = e.target.value;
             updateFrame(currentStep);
+        });
+
+        document.getElementById('habitat-filter-select').addEventListener('change', function(e) {
+            habitatFilter = e.target.value;
+            if (lastClickLatLng !== null) {
+                selectNearestReleases(lastClickLatLng);
+            } else {
+                updateFrame(currentStep);
+            }
         });
 
         document.getElementById('stage-filter-select').addEventListener('change', function(e) {

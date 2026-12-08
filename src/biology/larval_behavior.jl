@@ -306,9 +306,8 @@ value, so a configuration that lists only one hazard applies it to every stage r
 than to none.
 
 A larva that has SETTLED is no longer pelagic, but it is not immortal either: it
-takes the LAST entry, which is the same convention the sibling IBM uses for the
-stages beyond the pelagic block (its schedule lookup clamps out-of-range stages to
-the final entry). The egg, which is brooded and never modelled here, has no rate.
+takes the fourth entry of `hazards` when present, and falls back to `0.0015` day⁻¹
+otherwise. The egg, which is brooded and never modelled here, has no rate.
 """
 @inline function larval_baseline_hazard(stage::Symbol; hazards::Tuple)
     isempty(hazards) && return 0.02
@@ -601,12 +600,14 @@ Once established in the pelagic zone (`initial_ascent = false`), planktonic Zoea
 stages occupy shallower depths at night and migrate to deeper, colder layers during the day.
 Semiplanktonic Megalopa larvae actively seek benthic nursery grounds prior to settlement.
 
-The instantaneous target depth \$z_{\\text{target}}(t)\$ over a 24-hour diurnal
-cycle (\$T = 86400\\text{ s}\$) is:
+The instantaneous target depth \$z_{\\text{target}}(t)\$ over a 24-hour local solar
+cycle (\$T = 86400\\text{ s}\$, \$t_{\\text{solar}} = t + (\\lambda / 15) \\cdot 3600\$) is:
 ```math
 z_{\\text{target}}(t) = \\frac{z_{\\text{day}} + z_{\\text{night}}}{2}
-- \\frac{z_{\\text{night}} - z_{\\text{day}}}{2} \\cos\\left( \\frac{2\\pi t}{86400} \\right)
++ \\frac{z_{\\text{night}} - z_{\\text{day}}}{2} \\cos\\left( \\frac{2\\pi t_{\\text{solar}}}{86400} \\right)
 ```
+so that \$z_{\\text{target}} = z_{\\text{night}}\$ (shallow) at local solar midnight and
+\$z_{\\text{target}} = z_{\\text{day}}\$ (deep) at local solar noon.
 The active swimming velocity \$w_{\\text{swim}}(z, t)\$ is:
 ```math
 w_{\\text{swim}}(z, t) = w_{\\max} \\tanh\\left( \\frac{z_{\\text{target}}(t) - z}{L_{\\text{relax}}} \\right)
@@ -649,6 +650,7 @@ w_{\\text{swim}}(z, t) = w_{\\max} \\tanh\\left( \\frac{z_{\\text{target}}(t) - 
 function diel_vertical_migration_velocity(
     z::Real,
     t::Real;
+    lon::Real = 0.0,
     stage::Symbol = :zoea1,
     day_depth::Real = -50.0,
     night_depth::Real = -10.0,
@@ -664,7 +666,9 @@ function diel_vertical_migration_velocity(
     cil_depth::Union{Nothing, Real} = nothing,
     initial_ascent::Bool = false,
     ascent_speed::Real = 0.010,
-    surface_target::Real = -10.0
+    surface_target::Real = -10.0,
+    competent_descent::Bool = false,
+    z_bottom::Union{Nothing, Real} = nothing
 )
     if stage == :instar1_settled || stage == :dead
         return 0.0
@@ -695,12 +699,21 @@ function diel_vertical_migration_velocity(
         (Float64(day_depth), Float64(night_depth), Float64(max_swim_speed))
     end
 
-    diurnal_phase = 2.0 * π * (mod(t, 86400.0)) / 86400.0
+    if competent_descent && !isnothing(z_bottom)
+        dz_bed = Float64(z_bottom) - Float64(z)
+        return Float64(w_max * tanh(dz_bed / Float64(relaxation_depth)))
+    end
+
+    # Local solar time from UTC elapsed seconds and longitude (15 deg E = +1 h).
+    # Positive cosine puts z_target = z_night (shallow) at local solar midnight
+    # and z_target = z_day (deep) at local solar noon.
+    t_solar = Float64(t) + (Float64(lon) / 15.0) * 3600.0
+    diurnal_phase = 2.0 * π * mod(t_solar, 86400.0) / 86400.0
     z_mean = 0.5 * (z_day + z_night)
     # Positive amplitude modulated by turbidity/light attenuation (Incze et al., 1987)
     atten = clamp(Float64(turbidity_attenuation), 0.0, 1.0)
     z_amp = 0.5 * (z_night - z_day) * atten
-    z_target = z_mean - z_amp * cos(diurnal_phase)
+    z_target = z_mean + z_amp * cos(diurnal_phase)
 
     # Ontogenetic niche partitioning relative to CIL boundary
     if !isnothing(cil_depth)
@@ -875,8 +888,8 @@ end
     threshold(F::MoltCDF, u::Real) -> Float64
 
 Inverse CDF: the degree-day threshold reached by a larva whose developmental quantile is `u`.
-`u = 0` is the slowest possible developer, `u = 1` the fastest, and `threshold(F, 0) = 0`,
-`threshold(F, 1) = ∞` in the limit.
+`u = 0` is the fastest possible developer (smallest threshold), `u = 1` the slowest
+(largest threshold), and `threshold(F, 0) = 0`, `threshold(F, 1) = ∞` in the limit.
 
 For a monotone CDF, `u ≤ cdf(F, d)` is exactly equivalent to `d ≥ threshold(F, u)`, so the
 tracking loop can use whichever form is cheaper.
@@ -960,9 +973,11 @@ Map a fixed per-larva **settlement quantile** `u ∈ [0, 1]` and a site habitat-
 coefficient of variation exactly `cv` — the settlement analogue of the developmental and vigour
 quantiles, so some larvae are ready to settle sooner and at more marginal sites than others.
 
-The perturbation is applied on the log-odds scale (see [`draw_beta_index`](@ref)), so the result
-stays in `[0, 1]` and never pushes the expected settlement rate below `hsi`. `cv` is a pure
-dispersion knob: the *average* larva settles at exactly the site's suitability.
+The perturbation uses the exact inverse-CDF of `Beta(α, β)` with mean `hsi` and
+concentration `κ = max((1 − hsi)/(hsi·cv²) − 1, min_concentration)` (matching
+[`draw_beta_index`](@ref)), so the result stays in `[0, 1]` and preserves the mean
+`E[p] = hsi` across `u ~ Uniform(0, 1)`. `cv` is a pure dispersion knob: the *average*
+larva settles at the site's suitability.
 
 `u` is drawn once per larva and reused at every candidate site, which is what makes it a persistent
 individual propensity rather than fresh noise per evaluation.
@@ -975,15 +990,22 @@ individual propensity rather than fresh noise per evaluation.
 # Outputs
 - `Float64`: Per-larva settlement probability in `[0, 1]`.
 """
-@inline function settlement_propensity(u::Real, hsi::Real, cv::Real)
+@inline function settlement_propensity(
+    u::Real,
+    hsi::Real,
+    cv::Real;
+    min_concentration::Real = 0.05
+)
     h = Float64(hsi)
     (h <= 0.0) && return 0.0
     (h >= 1.0) && return 1.0
     c = abs(Float64(cv))
-    (c > 0) || return h
-    lo = clamp(h, 1e-6, 1.0 - 1e-6)
-    z = log(lo / (1.0 - lo)) + c * _probit(u)
-    return z >= 0 ? 1.0 / (1.0 + exp(-z)) : exp(z) / (1.0 + exp(z))
+    (c > 0.0) || return h
+    κ = max((1.0 - h) / (h * c * c) - 1.0, Float64(min_concentration))
+    α = h * κ
+    β = (1.0 - h) * κ
+    q = clamp(Float64(u), 1e-12, 1.0 - 1e-12)
+    return clamp(quantile(Beta(α, β), q), 0.0, 1.0)
 end
 
 """
@@ -1048,8 +1070,9 @@ makes the three stage durations rank-correlated for an individual.
 !!! note "Direction of the quantile: small `u` is a FAST developer"
     Because a larva moults once the cohort CDF `F(D)` has risen past its own percentile, a **small**
     `u` is a **fast** developer (it moults early) and a **large** `u` is a **slow** one. In the
-    default `cv_molt = 0.25` case `u = 0.1` moults at roughly 45 degree-days and `u = 0.9` at
-    roughly 92. This is the standard inverse-transform construction: `u` indexes the *threshold*
+    default `cv_molt = 0.25` case with a `270 DD` per-stage requirement, `u = 0.1` moults at
+    roughly 191 degree-days and `u = 0.9` at roughly 359. This is the standard inverse-transform
+    construction: `u` indexes the *threshold*
     distribution, so a high percentile is a high requirement. If you want the opposite sense
     (large `u` = fast), draw `1 - rand()` instead; the two are equivalent.
 
@@ -1358,9 +1381,9 @@ function evaluate_settlement_suitability(
         end
     elseif !suitable && stochastic
         "HSI=$(round(hsi, digits=3)) but random draw exceeded acceptance probability p=$(round(p_accept, digits=3))"
-else
-            "Suitable (HSI=$(round(hsi, digits=3))"
-        end
+    else
+        "Suitable (HSI=$(round(hsi, digits=3)))"
+    end
 
     return (suitable = suitable, probability = Float64(p_accept), hsi = Float64(hsi), reason = reason)
 end
@@ -1441,6 +1464,7 @@ function larval_transport_step(
     is_ascending::Bool = false,
     ascent_speed::Real = 0.010,
     surface_target::Real = -10.0,
+    competent_descent::Bool = false,
     zoea1_day_depth::Real = -50.0,
     zoea1_night_depth::Real = -10.0,
     zoea2_day_depth::Real = -55.0,
@@ -1502,10 +1526,13 @@ function larval_transport_step(
     w_swim = diel_vertical_migration_velocity(
         z,
         t;
+        lon = is_lat_lon ? x : 0.0,
         stage = stage,
         initial_ascent = is_ascending,
         ascent_speed = ascent_speed,
         surface_target = surface_target,
+        competent_descent = competent_descent,
+        z_bottom = z_bottom,
         day_depth = zoea1_day_depth,
         night_depth = zoea1_night_depth,
         zoea2_day_depth = zoea2_day_depth,
@@ -1554,10 +1581,10 @@ function larval_transport_step(
     end
     z_new = z + dz_meters
 
-    # Absorbing vertical boundaries: larvae cannot exit surface or penetrate seabed
+    # Reflecting (no-flux) vertical boundaries: larvae cannot exit surface or penetrate seabed
     z_new = clamp(z_new, z_bottom, z_surface)
 
-    # Land boundary condition: absorbing shoreline with alongshore tangential slip.
+    # Land boundary condition: impenetrable (no-flux) shoreline with alongshore tangential slip.
     # When a larva steps onto land, we estimate the local land-sea boundary gradient,
     # decompose the displacement into normal and tangential components, and project along
     # the tangential alongshore direction. If oblique slip is still blocked, we bisect
@@ -1989,6 +2016,7 @@ function track_larval_cohort(
     settlement_max_temp::Real = 6.0,
     settlement_stochastic::Bool = true,
     competence_window_days::Real = 15.0,
+    settlement_proximity_m::Real = 20.0,
     enable_bbl::Bool = true,
     h_bbl::Real = 10.0,
     z0::Real = 0.001,
@@ -2147,6 +2175,8 @@ function track_larval_cohort(
     if enable_molting
         cohort_molt[:, 1] .= cohort_transition_fractions(stage_reached)
     end
+    n_clamped_steps = 0
+    total_active_steps = 0
 
     for s in 1:(n_steps - 1)
         t_current = times[s]
@@ -2191,6 +2221,10 @@ function track_larval_cohort(
             u = isfinite(u_raw) ? Float64(u_raw) : 0.0
             v = isfinite(v_raw) ? Float64(v_raw) : 0.0
             w = isfinite(w_raw) ? Float64(w_raw) : 0.0
+            total_active_steps += 1
+            if !isnothing(max_current_speed) && hypot(u, v) > Float64(max_current_speed)
+                n_clamped_steps += 1
+            end
 
             # Query temperature and seabed depth
             cur_T_raw = isnothing(temperature_fn) ? Float64(default_temperature) :
@@ -2297,20 +2331,26 @@ function track_larval_cohort(
                 k_st = molt_stage_index(cur_stage)
                 new_stage = cur_stage
                 if k_st > 0
-                    req_dd = Float64(degree_days_larval[min(k_st + 1, length(degree_days_larval))])
-                    ready = req_dd > 0.0 ?
-                            cdf(Poisson(req_dd), floor(current_degree_days[p])) : 1.0
-                    p_trans = ready > 0.0 ?
-                              1.0 - exp(-Float64(aggregate_transition_hazard) * ready * dt_days) : 0.0
-                    if p_trans > 0.0 && rand(rng) < p_trans
-                        new_stage = k_st == 1 ? :zoea2 : k_st == 2 ? :megalopa : :instar1_settled
+                    min_days = min_stage_days_for(cur_stage, intermolt_days_larval)
+                    cal_ok = isnothing(min_days) || (days_in_stage[p] >= min_days)
+                    if cal_ok
+                        req_dd = cv_molt > 0.0 ?
+                                 threshold(molt_sched[k_st], developmental_u[p]) :
+                                 Float64(degree_days_larval[min(k_st + 1, length(degree_days_larval))])
+                        ready = req_dd > 0.0 ?
+                                cdf(Poisson(req_dd), floor(current_degree_days[p])) : 1.0
+                        p_trans = ready > 0.0 ?
+                                  1.0 - exp(-Float64(aggregate_transition_hazard) * ready * dt_days) : 0.0
+                        if p_trans > 0.0 && rand(rng) < p_trans
+                            new_stage = k_st == 1 ? :zoea2 : k_st == 2 ? :megalopa : :instar1_settled
+                        end
                     end
                 end
 
                 # Settlement evaluation for competent larvae.
                 # Competence begins once a megalopa passes both its calendar gate and thermal
-                # degree-day gate (so `update_larval_stage` proposes `:instar1_settled`), and
-                # persists across steps until settlement succeeds or `competence_window_days`
+                # degree-day gate, and persists across steps until it descends within
+                # `settlement_proximity_m` of the seabed and settles, or `competence_window_days`
                 # expires.
                 is_competent = (competence_onset_step[p] >= 0) || (new_stage == :instar1_settled)
 
@@ -2319,46 +2359,9 @@ function track_larval_cohort(
                         competence_onset_step[p] = s
                     end
                     days_competent = (s - competence_onset_step[p]) * dt_days
+                    near_seabed = (cur_depth - z_bed) <= Float64(settlement_proximity_m)
 
-                    # Evaluate settlement suitability against tidally filtered benthic temperature
-                    # Compute the site HSI and its hard gate only. The stochastic acceptance is
-                    # applied here rather than inside the evaluator, because the per-larva
-                    # propensity is a *fixed trait*: passing cv_settlement through would draw a
-                    # fresh Beta perturbation at every candidate site and then compound it with
-                    # this larva's own dispersion, applying the same variance twice and lowering
-                    # the expected settlement rate.
-                    suit = evaluate_settlement_suitability(
-                        z_bed,
-                        t_bed_filtered[p],
-                        min_depth = settlement_min_depth,
-                        max_depth = settlement_max_depth,
-                        max_bottom_temp = settlement_max_temp,
-                        stochastic = false,
-                        cv_settlement = 0.0,
-                        rng = rng
-                    )
-
-                    if suit.suitable && settlement_stochastic
-                        # One perturbation, one draw: this larva's persistent settlement
-                        # readiness applied to the site HSI.
-                        p_accept = settlement_propensity(settlement_u[p], suit.hsi, cv_settlement)
-                        suit = merge(suit, (probability = p_accept,
-                                            suitable = rand(rng) <= p_accept))
-                    end
-
-                    if suit.suitable
-                        current_settlement[p] = :settled_successful
-                        current_settlement_age[p] = t_current
-                        cur_stage = :instar1_settled
-                        state_stage[p] = :instar1_settled
-                        days_in_stage[p] = 0.0
-                        current_degree_days[p] = 0.0
-                        stage_survival[p] = state_surv[p]
-                        if stage_rank(cur_stage) > stage_rank(stage_reached[p])
-                            stage_reached[p] = cur_stage
-                        end
-                        continue
-                    elseif days_competent > competence_window_days
+                    if days_competent > competence_window_days
                         # Competence search window expired without reaching nursery habitat
                         current_settlement[p] = :settled_unsuitable
                         current_settlement_age[p] = t_current
@@ -2366,8 +2369,43 @@ function track_larval_cohort(
                         state_surv[p] = 0.0
                         state_stage[p] = :dead
                         continue
+                    elseif near_seabed
+                        # Evaluate settlement suitability against tidally filtered benthic temperature
+                        suit = evaluate_settlement_suitability(
+                            z_bed,
+                            t_bed_filtered[p],
+                            min_depth = settlement_min_depth,
+                            max_depth = settlement_max_depth,
+                            max_bottom_temp = settlement_max_temp,
+                            stochastic = false,
+                            cv_settlement = 0.0,
+                            rng = rng
+                        )
+
+                        if suit.suitable && settlement_stochastic
+                            p_accept = settlement_propensity(settlement_u[p], suit.hsi, cv_settlement)
+                            suit = merge(suit, (probability = p_accept,
+                                                suitable = rand(rng) <= p_accept))
+                        end
+
+                        if suit.suitable
+                            current_settlement[p] = :settled_successful
+                            current_settlement_age[p] = t_current
+                            cur_stage = :instar1_settled
+                            state_stage[p] = :instar1_settled
+                            days_in_stage[p] = 0.0
+                            current_degree_days[p] = 0.0
+                            stage_survival[p] = state_surv[p]
+                            if stage_rank(cur_stage) > stage_rank(stage_reached[p])
+                                stage_reached[p] = cur_stage
+                            end
+                            continue
+                        else
+                            current_settlement[p] = :pelagic
+                            cur_stage = :megalopa
+                        end
                     else
-                        # Delay settlement: competent larva continues pelagic search phase
+                        # Competent megalopa still above seabed: descend actively toward z_bed
                         current_settlement[p] = :pelagic
                         cur_stage = :megalopa
                     end
@@ -2402,6 +2440,7 @@ function track_larval_cohort(
             end
 
             is_ascending = enable_initial_ascent && !ascent_complete[p]
+            is_competent_descent = (competence_onset_step[p] >= 0) && (cur_stage == :megalopa)
 
             # Stokes drift from surface waves if wave forcing is active
             u_stk, v_stk = if !isnothing(stokes_fn)
@@ -2431,6 +2470,7 @@ function track_larval_cohort(
                 is_ascending = is_ascending,
                 ascent_speed = ascent_speed,
                 surface_target = ascent_target_depth,
+                competent_descent = is_competent_descent,
                 zoea1_day_depth = zoea1_day_depth,
                 zoea1_night_depth = zoea1_night_depth,
                 zoea2_day_depth = zoea2_day_depth,
@@ -2522,6 +2562,13 @@ function track_larval_cohort(
     times_used = out_times[1:out_idx]
     cohort_molt_out = cohort_molt[:, 1:out_idx]
 
+    if n_clamped_steps > 0
+        pct = round(100.0 * n_clamped_steps / max(1, total_active_steps), digits = 4)
+        @warn "track_larval_cohort: clamped horizontal speed at max_current_speed = " *
+              "$(max_current_speed) m/s on $(n_clamped_steps) / $(total_active_steps) " *
+              "active particle-steps ($(pct)%)."
+    end
+
     return (
         lons = traj_lon,
         lats = traj_lat,
@@ -2538,6 +2585,7 @@ function track_larval_cohort(
         ascent_duration = ascent_duration,
         times = times_used,
         terminated_early = steps_done < n_steps,
+        clamped_velocity_steps = n_clamped_steps,
         # The fraction of the cohort that has COMPLETED each transition, from the stage
         # each larva has reached: rows are (:zoea1→:zoea2, :zoea2→:megalopa,
         # :megalopa→:instar1).

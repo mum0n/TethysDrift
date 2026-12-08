@@ -281,6 +281,7 @@ using Zarr
             @test isfile(sidecar_path)
             html_text = read(html_path, String)
             @test occursin("const SIDECAR_FILE = \"tracks.data.zz\";", html_text)
+            @test occursin("id=\"habitat-filter-select\"", html_text)
             @test occursin("id=\"click-mode-select\"", html_text)
             @test occursin("value=\"end_r\"", html_text)
             @test occursin("id=\"nearest-n-input\"", html_text)
@@ -351,6 +352,24 @@ using Zarr
         )
         @test snow_cfg.track_duration ≈ 340.0 * 86400.0
         @test snow_cfg.hydro_start_days == 0.0
+        @test snow_cfg.n_particles == 1200
+
+        # Release HSI filtering retains only viable benthic habitat releases (HSI > 0)
+        hsi_trajs = (
+            lons = [-62.0 -62.0; -62.0 -62.0],
+            lats = [44.5 44.5; 44.5 44.5],
+            depths = [-120.0 -120.0; -120.0 -120.0],
+            temperatures = [2.0 2.0; 11.0 11.0],
+            stages = [:zoea1 :instar1_settled; :zoea1 :dead],
+            alive = [true, false],
+            survival_probability = [1.0 1.0; 1.0 0.0],
+            times = [0.0, 3600.0]
+        )
+        hsi_vals = TethysDrift.compute_release_hsi(hsi_trajs)
+        @test hsi_vals[1] > 0.5 && hsi_vals[2] == 0.0
+        filt_trajs = TethysDrift.filter_viable_habitat_trajectories(hsi_trajs)
+        @test size(filt_trajs.lons, 1) == 1
+        @test filt_trajs.retained_indices == [1]
 
         # Jan 1 start (DOY 1) releases larvae in Jan-Apr (Day 0..119) with zero anchor delay
         rt_jan = TethysDrift.sample_brood_hatch_times(
@@ -416,6 +435,60 @@ using Zarr
             @test all(==(res_die.lons[idx, i_dead]), res_die.lons[idx, i_dead:end])
             @test all(==(res_die.lats[idx, i_dead]), res_die.lats[idx, i_dead:end])
         end
+
+        # DVM phase: shallow at local solar midnight, deep at local solar noon
+        @test TethysDrift.diel_vertical_migration_velocity(-30.0, 0.0; lon = 0.0, stage = :zoea1) > 0.0
+        @test TethysDrift.diel_vertical_migration_velocity(-30.0, 43200.0; lon = 0.0, stage = :zoea1) < 0.0
+        # At lon = -60 deg E (UTC-4), local solar midnight is t = 14400 s and noon is t = 57600 s
+        @test TethysDrift.diel_vertical_migration_velocity(-30.0, 14400.0; lon = -60.0, stage = :zoea1) > 0.0
+        @test TethysDrift.diel_vertical_migration_velocity(-30.0, 57600.0; lon = -60.0, stage = :zoea1) < 0.0
+
+        # Competent descent targets the seabed downward
+        @test TethysDrift.diel_vertical_migration_velocity(
+            -40.0, 0.0; stage = :megalopa, competent_descent = true, z_bottom = -120.0
+        ) < 0.0
+
+        # Mean-preserving Beta settlement_propensity
+        us = range(0.005, 0.995; length = 200)
+        mean_p = sum(TethysDrift.settlement_propensity(u, 0.75, 0.25) for u in us) / length(us)
+        @test isapprox(mean_p, 0.75; atol = 0.02)
+        @test TethysDrift.settlement_propensity(0.5, 0.75, 0.0) == 0.75
+
+        # Calendar gate prevents ecdysis before intermolt_days_larval even in warm water
+        p_cal = TethysDrift.initialize_larval_particles(
+            4; lon_range = (-63.0, -63.0), lat_range = (44.0, 44.0),
+            release_depth_mode = :surface
+        )
+        res_cal = TethysDrift.track_larval_cohort(
+            p_cal;
+            velocity_fn = (lo, la, z, t) -> (0.0, 0.0, 0.0),
+            temperature_fn = (lo, la, z, t) -> 15.0,
+            bathymetry_fn = (lo, la) -> -100.0,
+            degree_days_larval = (0.0, 10.0, 10.0, 10.0),
+            intermolt_days_larval = (0.0, 5.0, 5.0, 5.0),
+            larval_baseline_hazards = (0.0, 0.0, 0.0),
+            total_duration = 3.0 * 86400.0,
+            dt = 3600.0,
+            κ_h = 0.0,
+            κ_v = 0.0,
+            rng = TethysDrift.Random.MersenneTwister(7)
+        )
+        @test all(==(:zoea1), res_cal.stages[:, end])
+
+        # Connectivity empty strata default to :nan and include Jeffreys CIs + per-source rates
+        local_conn_trajs = (
+            lons = [-59.5 -59.5; -60.5 -60.5; -65.0 -65.0],
+            lats = [46.5 46.5; 44.0 44.0; 42.5 42.5],
+            depths = [-100.0 -100.0; -100.0 -100.0; -100.0 -100.0],
+            stages = [:zoea1 :instar1_settled; :zoea1 :instar1_settled; :zoea1 :instar1_settled],
+            alive = [true, true, true],
+            survival_probability = [1.0 1.0; 1.0 1.0; 1.0 1.0],
+            times = [0.0, 3600.0]
+        )
+        empty_conn = TethysDrift.compute_empirical_connectivity(local_conn_trajs)
+        @test isnan(empty_conn.matrix[4, 4])
+        @test all(0.0 .<= empty_conn.ci_lower[1:3, :] .<= empty_conn.ci_upper[1:3, :] .<= 1.0)
+        @test empty_conn.per_source_settlement_rate[1] ≈ 1.0
 
         # Open continental coastline linestrings sharing an endpoint must stitch and close
         # through the western interior so mainland land points are masked as land.

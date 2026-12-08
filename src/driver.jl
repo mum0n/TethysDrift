@@ -1029,10 +1029,23 @@ function run_segment_metrics(;
         ]
     end
     conn = compute_empirical_connectivity(target_trajs, strata_definitions = cfa_definitions)
-    println("Transition Probability Matrix (P_ij):")
+    println("Transition Probability Matrix (P_ij, all releases):")
     for i in 1:length(conn.strata_names)
         row_str = join([string(round(conn.matrix[i, j], digits = 3)) for j in 1:length(conn.strata_names)], ", ")
         println("  $(rpad(conn.strata_names[i], 28)) -> [$(row_str)]")
+    end
+    viable_trajs = filter_viable_habitat_trajectories(
+        target_trajs;
+        min_hsi = 0.0,
+        min_depth = opts.settlement_min_depth,
+        max_depth = opts.settlement_max_depth,
+        max_bottom_temp = opts.settlement_max_temp
+    )
+    conn_viable = compute_empirical_connectivity(viable_trajs, strata_definitions = cfa_definitions)
+    println("Transition Probability Matrix (P_ij, viable-habitat releases HSI > 0, n = $(size(viable_trajs.lons, 1)) / $(size(target_trajs.lons, 1))):")
+    for i in 1:length(conn_viable.strata_names)
+        row_str = join([string(round(conn_viable.matrix[i, j], digits = 3)) for j in 1:length(conn_viable.strata_names)], ", ")
+        println("  $(rpad(conn_viable.strata_names[i], 28)) -> [$(row_str)]")
     end
 
     # 5. Export multi-variable NetCDF4 and Zarr archives
@@ -1437,6 +1450,20 @@ function run_segment_visualize(;
     end
     conn = compute_empirical_connectivity(target_trajs, strata_definitions = cfa_defs)
     plot_connectivity_matrix(conn, output_path = fig5_path)
+
+    fig5b_path = joinpath(opts.output_dir, "regional_connectivity_matrix_viable_habitat.png")
+    viable_trajs_viz = filter_viable_habitat_trajectories(
+        target_trajs;
+        min_hsi = 0.0,
+        min_depth = opts.settlement_min_depth,
+        max_depth = opts.settlement_max_depth,
+        max_bottom_temp = opts.settlement_max_temp
+    )
+    if size(viable_trajs_viz.lons, 1) > 0
+        println("Rendering viable-habitat connectivity matrix -> $(fig5b_path) (n = $(size(viable_trajs_viz.lons, 1)))...")
+        conn_viable_viz = compute_empirical_connectivity(viable_trajs_viz, strata_definitions = cfa_defs)
+        plot_connectivity_matrix(conn_viable_viz, output_path = fig5b_path)
+    end
 
     # 6. Thermal Exposure Map
     fig6_path = joinpath(opts.output_dir, "thermal_exposure_map.png")

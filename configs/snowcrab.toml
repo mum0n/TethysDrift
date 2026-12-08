@@ -62,7 +62,7 @@ buffer_km = 50.0              # Release buffer margin around domain / strata (km
 
 [biology]
 # Snow crab larval cohort advection and behavior
-n_particles = 600             # Larval particle cohort size
+n_particles = 1200            # Larval particle cohort size
 track_duration_days = 340.0   # Jan 1 - Dec 6 tracking horizon (days; <= 0 uses full remaining span)
 hydro_start_days = 0.0        # Offset (days) past post-spinup store.times[1] (already 2020-01-01 after Dec 2019 spinup)
 track_dt_seconds = 300.0      # Advection time step in seconds (5 minutes)

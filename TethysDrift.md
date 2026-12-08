@@ -35,7 +35,7 @@ Snow crab (*Chionoecetes opilio*) is a stenothermal, subarctic decapod crustacea
 
 This study documents and applies a coupled biophysical modeling framework separating 3D hydrostatic free-surface ocean hydrodynamics (`TethysFlow`, built on `Oceananigans.jl`) from offline individual-based Lagrangian larval tracking (`TethysDrift`), with physiological parameterizations harmonized to a sibling benthic population model (`TethysBio`). The ocean half integrates a $2.0\text{ km}$ shelf-aligned Lambert Conformal Conic grid (23 stretched vertical levels to $400\text{ m}$) forced by ETOPO/NWA bathymetry, ERA5 hourly atmospheric fluxes, TPXO9 boundary tides ($M_2, S_2, N_2$), and GLORYS12V1 lateral boundary relaxation across a $50\text{ km}$ sponge zone. The Lagrangian half steps individual larvae at $\Delta t = 300\text{ s}$ through the realized 4D flow fields using an Euler--Maruyama stochastic differential equation incorporating logarithmic bottom boundary layer shear, passive gravitational sinking, Visser diffusive pseudo-drift, post-hatch active ascent, stage-dependent Diel Vertical Migration (DVM), Arrhenius-weighted January--April hatching, per-stage degree-day molting ($270\,^\circ\text{C}\cdot\text{d}$ above $T_0 = -1.5\,^\circ\text{C}$ with a Poisson-CDF ecdysis hazard and calendar floor), and $M_2$-filtered benthic settlement criteria.
 
-Under the verified baseline climatology run ($n = 600$ benthic shelf releases, `2020-01-01` start, zero land crossings across all 70 closed Natural Earth 10m shoreline polygons, and zero non-exiting particles entering the $50\text{ km}$ lateral sponge), larvae hatch between days $1.0$ and $117.8$ (median day $47.6$, 18 February), experience a mean pelagic temperature of $6.49 \pm 1.57\,^\circ\text{C}$, and settle successfully at a rate of $44.3\%$ ($266/600$) between days $136.2$ and $264.5$ (median day $198.6$, 18 July), with a realized Pelagic Larval Duration (PLD) of $146.9 \pm 12.8\text{ d}$ and a net settled displacement of $147.5 \pm 88.5\text{ km}$. The remaining cohort divides between unsuitable settlement-habitat mortality ($26.3\%$) and lateral domain exit across the $50\text{ km}$ boundary margin ($29.3\%$). Inter-CFA connectivity among settled recruits shows high self-retention in CFA South ($0.759$) and CFA 4X ($0.714$), substantial downstream export from CFA North to CFA South ($0.333$) and offshore ($0.400$), and localized northeastward return from CFA 4X to CFA South ($0.286$). These baseline transition matrices and the accompanying climate-perturbation experimental design establish a mechanistic basis for spatial stock assessment, harvest control rules, and marine protected area evaluation on the Scotian Shelf.
+Under the verified baseline climatology run ($n = 1200$ benthic shelf releases, `2020-01-01` start, zero land crossings across all 70 closed Natural Earth 10m shoreline polygons, zero clamped velocity steps, and background pelagic predation disabled as `larval_baseline_hazards = [0, 0, 0]` to isolate transport, competence, and nursery-habitat filtering), larvae hatch between days $0.8$ and $116.2$ (median day $47.2$, 17 February) and settle successfully at a zero-pelagic-mortality rate of $41.9\%$ ($503/1200$) across the full domain, rising to $56.4\%$ ($392/695$) when filtered to releases originating in viable benthic snow crab habitat ($\text{HSI} > 0$, depth $10\text{--}500\text{ m}$, bottom $T \le 7.0\,^\circ\text{C}$). Among viable-habitat recruits, realized Pelagic Larval Duration (PLD) is $177.5 \pm 32.9\text{ d}$ (median settlement 22 August; mean pelagic temperature $3.07 \pm 1.83\,^\circ\text{C}$) with a net settled displacement of $202.4 \pm 125.9\text{ km}$. Filtering to viable-habitat releases reveals that $100\%$ of CFA North shelf releases ($39/39$) and $62.9\%$ of CFA South releases ($276/439$) lie in viable habitat, whereas only $8.1\%$ of CFA 4X shelf releases ($20/247$) do; within viable habitat, CFA South retains $0.559$ (95\% CI $[0.462, 0.652]$) of its surviving recruits, CFA North exports $0.474$ ($[0.266, 0.688]$) to CFA South and retains $0.211$ ($[0.076, 0.426]$), and CFA 4X exhibits $35.0\%$ survival ($7/20$) with complete local retention ($1.000$, $[0.708, 1.000]$). These baseline transition matrices and the accompanying climate-perturbation experimental design establish a mechanistic basis for spatial stock assessment, harvest control rules, and marine protected area evaluation on the Scotian Shelf.
 
 ---
 
@@ -165,7 +165,7 @@ Individual larval trajectories $\boldsymbol{x}_p(t) = (\lambda_p, \phi_p, z_p)$ 
 
 $$\boldsymbol{x}_h^{n+1} = \boldsymbol{x}_h^n + \left[f_{\text{bbl}}(z^n)\,\boldsymbol{u}_h(\boldsymbol{x}^n, t^n)\right]\Delta t + \sqrt{2\kappa_h \Delta t}\,\boldsymbol{\xi}_h^n,$$
 
-$$z^{n+1} = z^n + \left[w(\boldsymbol{x}^n, t^n) + w_{\text{swim}}(z^n, t^n) + w_{\text{sink}}(\text{stage}) + \frac{\partial \kappa_v}{\partial z}\right]\Delta t + \sqrt{2\kappa_v\!\left(z^n + \frac{1}{2}\frac{\partial \kappa_v}{\partial z}\Delta t\right)\Delta t}\,\xi_z^n,$$
+$$z^{n+1} = z^n + \left[w(\boldsymbol{x}^n, t^n) + w_{\text{swim}}(z^n, t^n) + w_{\text{sink}}(\text{stage}) + \frac{\partial \kappa_v}{\partial z}\right]\Delta t + \sqrt{2\kappa_v(z^n)\,\Delta t}\,\xi_z^n,$$
 
 where $\boldsymbol{\xi}_h^n, \xi_z^n \sim \mathcal{N}(0, 1)$ are independent standard normal draws, horizontal eddy diffusivity is $\kappa_h = 10.0\text{ m}^2\text{ s}^{-1}$ [@okubo1971], and vertical eddy diffusivity is $\kappa_v = 10^{-4}\text{ m}^2\text{ s}^{-1}$.
 
@@ -175,7 +175,7 @@ where $\boldsymbol{\xi}_h^n, \xi_z^n \sim \mathcal{N}(0, 1)$ are independent sta
 
 - **Passive gravitational sinking**: Stage-dependent negative buoyancy reflects progressive carapace calcification [@saintemarie1999; @sulkin1984]: $w_{\text{sink}} = -0.5\text{ mm s}^{-1}$ (Zoea I), $-1.0\text{ mm s}^{-1}$ (Zoea II), and $-2.5\text{ mm s}^{-1}$ (Megalopa).
 - **Visser diffusive pseudo-drift**: The deterministic vertical drift term $\partial \kappa_v / \partial z$ satisfies the Fokker--Planck mass-conservation condition in inhomogeneous turbulence, preventing spurious particle accumulation in low-diffusivity pycnoclines [@visser1997].
-- **Exact coastline masking and sub-grid coastal guard**: Smoothed hydrodynamic bathymetry can retain finite interpolated velocities across indented coastal bays and headlands. To guarantee strictly marine trajectories, `TethysDrift` converts Natural Earth 10m coastline geometry (`coastline.parquet`) into a complete set of closed land polygons (`_build_closed_land_polygons`): closed island rings (Cape Breton, Prince Edward Island, Newfoundland, Anticosti, Magdalen Islands) are retained directly, while open continental coastline linestrings sharing endpoints are stitched and closed through the western continental interior so all of mainland Nova Scotia, New Brunswick, Maine, Quebec, and Labrador is masked. These polygons are scanline-rasterized onto the 2D hydrodynamic wet mask (`wet2d`, requiring all four surrounding grid corners to be wet) and paired with a `coastal2d` flag on edge-intersecting cells that invokes exact Jordan-curve point-in-polygon rejection for sub-grid ($< 2\text{ km}$) headlands and islands. Vertical bounds are absorbing on $[z_{\text{bed}}, 0.0]$.
+- **Exact coastline masking and sub-grid coastal guard**: Smoothed hydrodynamic bathymetry can retain finite interpolated velocities across indented coastal bays and headlands. To guarantee strictly marine trajectories, `TethysDrift` converts Natural Earth 10m coastline geometry (`coastline.parquet`) into a complete set of closed land polygons (`_build_closed_land_polygons`): closed island rings (Cape Breton, Prince Edward Island, Newfoundland, Anticosti, Magdalen Islands) are retained directly, while open continental coastline linestrings sharing endpoints are stitched and closed through the western continental interior so all of mainland Nova Scotia, New Brunswick, Maine, Quebec, and Labrador is masked. These polygons are scanline-rasterized onto the 2D hydrodynamic wet mask (`wet2d`, requiring all four surrounding grid corners to be wet) and paired with a `coastal2d` flag on edge-intersecting cells that invokes exact Jordan-curve point-in-polygon rejection for sub-grid ($< 2\text{ km}$) headlands and islands. Vertical sea-surface and seabed boundaries are reflecting (no-flux) on $[z_{\text{bed}}, 0.0]$, and shorelines are impenetrable (no-flux).
 - **Lateral domain-edge exit condition**: Any particle whose candidate step enters the lateral relaxation sponge band of width $\max(25.0, \text{buffer\_km}) = 50.0\text{ km}$ inward from the rotated hydrodynamic wet footprint is halted immediately, marked `:off_domain`, and excluded from further advection so boundary-sponge artifacts do not contaminate shelf connectivity statistics.
 
 ## 2.4 Larval Hatching Phenology, Vertical Behavior, Development, and Settlement
@@ -196,11 +196,11 @@ Newly hatched Zoea I larvae exhibit strong negative geotaxis and positive photot
 
 $$w_{\text{ascent}}(z) = w_{\text{ascent,max}} \tanh\!\left(\frac{z_{\text{target}} - z}{L_{\text{relax}}}\right),$$
 
-where $w_{\text{ascent,max}} = 10.0\text{ mm s}^{-1}$ and $L_{\text{relax}} = 10.0\text{ m}$, traversing a $150\text{ m}$ water column in roughly $4\text{ h}$. Upon reaching the upper mixed layer, larvae transition to stage-specific DVM [@incze1987; @lovrich1995; @saintemarie1999]:
+where $w_{\text{ascent,max}} = 10.0\text{ mm s}^{-1}$ and $L_{\text{relax}} = 10.0\text{ m}$, traversing a $150\text{ m}$ water column in roughly $4\text{ h}$. Upon reaching the upper mixed layer, larvae transition to stage-specific DVM [@incze1987; @lovrich1995; @saintemarie1999] phased to local solar time $t_{\text{solar}} = t + (\lambda / 15.0) \cdot 3600\text{ s}$ so that $z_{\text{target}} = z_{\text{night}}$ (shallow) at local solar midnight and $z_{\text{target}} = z_{\text{day}}$ (deep) at local solar noon:
 
-$$z_{\text{target}}(t) = \frac{z_{\text{day}} + z_{\text{night}}}{2} - \frac{z_{\text{night}} - z_{\text{day}}}{2}\,\alpha_{\text{turb}}\cos\!\left(\frac{2\pi t}{86400}\right), \qquad w_{\text{swim}}(z, t) = w_{\max}\tanh\!\left(\frac{z_{\text{target}}(t) - z}{L_{\text{relax}}}\right),$$
+$$z_{\text{target}}(t) = \frac{z_{\text{day}} + z_{\text{night}}}{2} + \frac{z_{\text{night}} - z_{\text{day}}}{2}\,\alpha_{\text{turb}}\cos\!\left(\frac{2\pi t_{\text{solar}}}{86400}\right), \qquad w_{\text{swim}}(z, t) = w_{\max}\tanh\!\left(\frac{z_{\text{target}}(t) - z}{L_{\text{relax}}}\right),$$
 
-where $\alpha_{\text{turb}} \in [0, 1]$ represents turbidity light attenuation and target depths are partitioned relative to the CIL boundary when diagnosed.
+where $\alpha_{\text{turb}} \in [0, 1]$ represents turbidity light attenuation. Once a megalopa attains metamorphic competence, it switches from oscillating DVM to active downward benthic descent ($z_{\text{target}} = z_{\text{bed}}$) until reaching seabed proximity.
 
 | Stage | Daytime Target ($z_{\text{day}}$) | Nighttime Target ($z_{\text{night}}$) | Max Speed ($w_{\max}$) | Vertical Niche |
 | :--- | :--- | :--- | :--- | :--- |
@@ -237,7 +237,7 @@ Because semi-diurnal $M_2$ internal tides displace the thermocline over $12.42\t
 
 $$\bar{T}_{\text{bed}}(t + \Delta t) = (1 - \alpha)\bar{T}_{\text{bed}}(t) + \alpha T_{\text{bed}}(t), \qquad \alpha = \mathrm{clamp}\!\left(\frac{\Delta t}{44712},\, 0.005,\, 1.0\right).$$
 
-Competent megalopae settle into Instar I (`:instar1_settled`) when seabed depth satisfies $-500.0\text{ m} \le z_{\text{bed}} \le -10.0\text{ m}$ and $\bar{T}_{\text{bed}} \le 7.0\,^\circ\text{C}$ (evaluated probabilistically with Beta-distributed suitability dispersion, $\text{CV}_{\text{settlement}} = 0.25$; [@dionne2003]). Competent larvae encountering unsuitable substrate depth or warm bottom water ($> 7.0\,^\circ\text{C}$) experience settlement mortality (`:settled_unsuitable`).
+Competent megalopae descend toward the seabed and are tested for settlement into Instar I (`:instar1_settled`) once within `settlement_proximity_m = 20.0 m` of $z_{\text{bed}}$, settling when seabed depth satisfies $-500.0\text{ m} \le z_{\text{bed}} \le -10.0\text{ m}$ and $\bar{T}_{\text{bed}} \le 7.0\,^\circ\text{C}$ (evaluated with a fixed per-larva mean-preserving Beta inverse-CDF settlement propensity, $\text{CV}_{\text{settlement}} = 0.25$; [@dionne2003]). Competent larvae unable to locate suitable habitat within `competence_window_days = 15.0 d` experience settlement mortality (`:settled_unsuitable`, immediately freezing at `:dead`).
 
 ## 2.5 Climate Perturbation Framework
 
@@ -266,7 +266,7 @@ For settled recruits originating in zone $i$ and recruiting to zone $j$, the sur
 
 $$P_{ij} = \frac{\sum_{p \in (i \to j)} S_p(t_{\text{end}})}{\sum_{k}\sum_{p \in (i \to k)} S_p(t_{\text{end}})},$$
 
-with self-retention $S_i = P_{ii}$ and cross-boundary export $E_i = \sum_{j \ne i} P_{ij}$. Complementing the transition matrix, the analysis module computes gridded Eulerian mean velocity and effective Taylor eddy diffusivity fields, gridded settlement density, thermal exposure maps, and cohort-level stage progression diagnostics. All outputs are archived in Zstd-compressed Zarr (`particle_tracking.zarr`, `larval_dispersal_analysis.zarr`), NetCDF4 (`larval_dispersal_analysis.nc`), shelf-aligned $35^\circ$-rotated `CairoMakie` figures, and a standalone interactive HTML5/Leaflet.js dashboard (`interactive_larval_tracks.html` paired with a zlib-compressed `.data.zz` sidecar).
+with self-retention $S_i = P_{ii}$, cross-boundary export $E_i = \sum_{j \ne i} P_{ij}$, empty source strata defaulting to `NaN` rather than fabricated self-retention, and 95\% Jeffreys $\mathrm{Beta}(k + 0.5,\, n_i - k + 0.5)$ credible intervals reported alongside per-source unconditional settlement rates ($n_i / N_{\text{released},i}$). Complementing the transition matrix, the analysis module computes gridded Eulerian mean velocity and effective Taylor eddy diffusivity fields, gridded settlement density, thermal exposure maps, and cohort-level stage progression diagnostics. All outputs are archived in Zstd-compressed Zarr (`particle_tracking.zarr`, `larval_dispersal_analysis.zarr`), NetCDF4 (`larval_dispersal_analysis.nc`), shelf-aligned $35^\circ$-rotated `CairoMakie` figures, and a standalone interactive HTML5/Leaflet.js dashboard (`interactive_larval_tracks.html` paired with a zlib-compressed `.data.zz` sidecar).
 
 ## 2.7 Explicit Modeling Assumptions and Scope Boundaries
 
@@ -293,7 +293,7 @@ Every biophysical model substitutes tractable mathematical proxies for unresolve
 
 ## 2.8 Numerical implementation and reproducibility
 
-The tracker advances each particle with the Euler--Maruyama update of Section 2.3 at $\Delta t = 300\text{ s}$ and archives every $6\text{ h}$. Horizontal and vertical positions are bounded by absorbing seabed and surface conditions; a candidate step that would cross a land polygon is rejected and the particle is resampled within the wet cell, while a step into the lateral sponge is terminal. Stage transitions are evaluated daily from the accumulated degree-day integral and the calendar gate. Because the thermal hazard is a continuous function of the Poisson CDF, the per-step transition probability is integrated over the step rather than applied as a single daily coin flip.
+The tracker advances each particle with the Euler--Maruyama update of Section 2.3 at $\Delta t = 300\text{ s}$ and archives every $6\text{ h}$. Vertical positions are bounded by reflecting (no-flux) seabed and sea-surface clamps on $[z_{\text{bed}}, 0.0]$; a candidate horizontal step that would cross a land polygon or dry grid cell is rejected (holding the particle at its prior wet position), while a step into the $50\text{ km}$ lateral sponge is terminal (`:off_domain`). Stage transitions are evaluated at each step once the calendar floor (`intermolt_days_larval`) is met, using the per-larva lognormal-dispersed degree-day requirement (`cv_molt`) inside the continuous Poisson-CDF hazard integrated over $\Delta t$.
 
 The flow field is streamed through a two-snapshot sliding window, so memory is bounded by two $719 \times 640 \times 23$ `Float32` slices rather than the full 4137-snapshot archive. Spatial interpolation is trilinear with wet-corner renormalization and temporal interpolation is linear. These choices are exposed in `src/driver.jl` and `src/data/store_reader.jl` rather than hidden in a library call.
 
@@ -329,39 +329,50 @@ Under contemporary seasonal forcing (`2020-01-01` through `2021-06-01`, $517\tex
 
 ## 3.2 Baseline Larval Phenology, Transport, and Cohort Fate
 
-Across the $n = 600$ benthic shelf cohort released under baseline climatology (`start_date = 2020-01-01`, `DOY 1`), all particles reached a terminal fate by day $264.5$ (21 September 2020):
+Across the $n = 1200$ benthic shelf cohort released under baseline climatology (`start_date = 2020-01-01`, `DOY 1`, `larval_baseline_hazards = [0, 0, 0]`), we report both the full-domain seeding ($n = 1200$) and the subset originating in viable benthic snow crab habitat ($\text{HSI} > 0$, $n = 695$, of which $491$ occupy optimal $\text{HSI} \ge 0.5$ habitat):
 
-| Metric | Verified Baseline Climatology (`S0`) |
-| :--- | :--- |
-| **Cohort size ($n$)** | $600$ (seabed $50\text{--}300\text{ m}$, $0$ land crossings) |
-| **Hatching window (days from Jan 1)** | $1.0\text{--}117.8\text{ d}$ (median $47.6\text{ d}$, 18 Feb; mean $48.7\text{ d}$) |
-| **Successful settlement (`:settled_successful`)** | $266 / 600$ ($44.3\%$) |
-| **Unsuitable habitat mortality (`:settled_unsuitable`)** | $158 / 600$ ($26.3\%$) |
-| **Lateral boundary exit (`:off_domain`, $50\text{ km}$ sponge)** | $176 / 600$ ($29.3\%$) |
-| **Settlement timing (successful recruits)** | $136.2\text{--}264.5\text{ d}$ (median $198.6\text{ d}$, 18 Jul; mean $199.1\text{ d}$) |
-| **Realized Pelagic Larval Duration (PLD, settled)** | $146.9 \pm 12.8\text{ d}$ (median $145.0\text{ d}$, range $118.5\text{--}185.2\text{ d}$) |
-| **Mean pelagic exposure temperature** | $6.49 \pm 1.57\,^\circ\text{C}$ (median $6.61\,^\circ\text{C}$) |
-| **Net horizontal displacement (all particles)** | $152.0 \pm 100.1\text{ km}$ (median $131.1\text{ km}$, max $495.2\text{ km}$) |
-| **Net horizontal displacement (settled recruits)** | $147.5 \pm 88.5\text{ km}$ (median $137.2\text{ km}$, max $394.7\text{ km}$) |
+| Metric | Full-Domain Releases ($n = 1200$) | Viable-Habitat Releases ($\text{HSI} > 0$, $n = 695$) |
+| :--- | :--- | :--- |
+| **Hatching window, all releases (days from Jan 1)** | $0.8\text{--}116.2\text{ d}$ (med $47.2\text{ d}$, 17 Feb; mean $48.9\text{ d}$) | $0.8\text{--}116.2\text{ d}$ (med $56.0\text{ d}$, 26 Feb; mean $56.3\text{ d}$) |
+| **Hatching window, settled subset** | $1.2\text{--}112.5\text{ d}$ (med $54.5\text{ d}$, 24 Feb; mean $54.4\text{ d}$) | $2.2\text{--}112.5\text{ d}$ (med $59.9\text{ d}$, 1 Mar; mean $59.1\text{ d}$) |
+| **Successful settlement (`:settled_successful`)** | $503 / 1200$ ($41.9\%$; zero pelagic predation) | $392 / 695$ ($56.4\%$; zero pelagic predation) |
+| **Unsuitable habitat mortality (`:settled_unsuitable`)** | $521 / 1200$ ($43.4\%$) | $222 / 695$ ($31.9\%$) |
+| **Lateral boundary exit (`:off_domain`, $50\text{ km}$ sponge)** | $134 / 1200$ ($11.2\%$) | $44 / 695$ ($6.3\%$) |
+| **Remaining pelagic at day 340 (`:pelagic`)** | $42 / 1200$ ($3.5\%$; $6$ surviving) | $37 / 695$ ($5.3\%$; $5$ surviving) |
+| **Settlement timing (settled recruits)** | $129.0\text{--}333.0\text{ d}$ (med $226.0\text{ d}$, 14 Aug; mean $228.4\text{ d}$) | $147.8\text{--}333.0\text{ d}$ (med $234.5\text{ d}$, 22 Aug; mean $236.6\text{ d}$) |
+| **Realized Pelagic Larval Duration (PLD, settled)** | $174.0 \pm 32.9\text{ d}$ (med $168.5\text{ d}$, $119.2\text{--}274.5\text{ d}$) | $177.5 \pm 32.9\text{ d}$ (med $174.5\text{ d}$, $119.5\text{--}274.5\text{ d}$) |
+| **Mean pelagic exposure temperature** | All: $5.22 \pm 2.60\,^\circ\text{C}$; Settled: $3.46 \pm 1.99\,^\circ\text{C}$ | All: $4.06 \pm 2.40\,^\circ\text{C}$; Settled: $3.07 \pm 1.83\,^\circ\text{C}$ |
+| **Net horizontal displacement (all / settled)** | $228.9 \pm 146.0\text{ km}$ / $201.4 \pm 125.9\text{ km}$ | $227.2 \pm 136.8\text{ km}$ / $202.4 \pm 125.9\text{ km}$ |
 
-The realized PLD ($146.9 \pm 12.8\text{ d}$, spanning late spring through mid-autumn settlement) aligns with the coupled Arrhenius thermal gate and `[36, 36, 42] d` calendar floor under a mean pelagic exposure of $6.49\,^\circ\text{C}$, and matches empirical Scotian Shelf observations of megalopal abundance and benthic settlement between late spring and autumn.
+Restricting releases to viable benthic habitat ($\text{HSI} > 0$) raises successful settlement from $41.9\%$ to $56.4\%$ and nearly halves lateral domain loss ($11.2\%$ to $6.3\%$), while shifting mean hatching later by $\sim 7\text{ d}$ (from 19 February to 26 February) because viable snow crab grounds sit in colder CIL bottom water.
 
 ## 3.3 Baseline Inter-CFA Demographic Connectivity
 
-Classifying the $266$ successfully settled recruits against the exact DFO CFA boundary polygons yields the baseline transition probability matrix $P_{ij}$ (with recruit counts in parentheses):
+Classifying surviving recruits against the exact DFO CFA boundary polygons yields both per-source unconditional survival/settlement rates and the conditional transition probability matrix $P_{ij}$ with 95\% Jeffreys credible intervals.
 
-| Source Stratum \ Destination Stratum | CFA North (20--22) | CFA South (23--24) | CFA 4X (SW NS) | Outside / Offshore | Settled $n_i$ |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **CFA North (20--22)** | **0.267** (8) | 0.333 (10) | 0.000 (0) | 0.400 (12) | 30 |
-| **CFA South (23--24)** | 0.046 (5) | **0.759** (82) | 0.083 (9) | 0.111 (12) | 108 |
-| **CFA 4X (Southwest NS)** | 0.000 (0) | 0.286 (16) | **0.714** (40) | 0.000 (0) | 56 |
-| **Outside / Offshore** | 0.111 (8) | 0.153 (11) | 0.028 (2) | **0.708** (51) | 72 |
+#### Full-Domain Releases ($n = 1200$; $509$ surviving: $503$ settled + $6$ pelagic)
 
-Three structural patterns emerge from the baseline matrix:
+| Source Stratum ($N_{\text{rel}}$, $n_{\text{surv}}$, Rate) | CFA North (20--22) | CFA South (23--24) | CFA 4X (SW NS) | Outside / Offshore |
+| :--- | :--- | :--- | :--- | :--- |
+| **CFA North** ($39$, $19$, $48.7\%$) | **0.211** $[0.076, 0.426]$ (4) | 0.474 $[0.266, 0.688]$ (9) | 0.053 $[0.006, 0.221]$ (1) | 0.263 $[0.108, 0.484]$ (5) |
+| **CFA South** ($439$, $146$, $33.3\%$) | 0.048 $[0.022, 0.092]$ (7) | **0.534** $[0.453, 0.614]$ (78) | 0.185 $[0.128, 0.254]$ (27) | 0.233 $[0.170, 0.306]$ (34) |
+| **CFA 4X** ($247$, $29$, $11.7\%$) | 0.000 $[0.000, 0.082]$ (0) | 0.276 $[0.140, 0.454]$ (8) | **0.724** $[0.546, 0.860]$ (21) | 0.000 $[0.000, 0.082]$ (0) |
+| **Outside / Offshore** ($475$, $315$, $66.3\%$) | 0.102 $[0.072, 0.139]$ (32) | 0.210 $[0.167, 0.257]$ (66) | 0.000 $[0.000, 0.008]$ (0) | **0.689** $[0.636, 0.738]$ (217) |
 
-- **Strong mid-shelf retention in CFA South**: CFA South retains $75.9\%$ of its own settled recruits while receiving downstream input from CFA North ($33.3\%$ of CFA North's settled recruits) and offshore/slope margins ($15.3\%$).
-- **Asymmetric downstream connectivity from CFA North**: Only $26.7\%$ of settled recruits originating in CFA North remain within CFA North; the majority are advected southwestward into CFA South ($33.3\%$) or exported to adjacent offshore/slope grounds ($40.0\%$), with no direct single-generation recruits reaching CFA 4X ($0.0\%$).
-- **Recirculation and retention in CFA 4X**: Settled recruits originating in CFA 4X exhibit high local retention ($71.4\%$), alongside a notable $28.6\%$ northeastward return to CFA South driven by deep sub-surface recirculation and bank/basin gyre dynamics, while CFA South supplies a modest $8.3\%$ downstream subsidy into CFA 4X.
+#### Viable-Habitat Releases ($\text{HSI} > 0$, $n = 695$; $397$ surviving: $392$ settled + $5$ pelagic)
+
+| Source Stratum ($N_{\text{rel}}$, $n_{\text{surv}}$, Rate) | CFA North (20--22) | CFA South (23--24) | CFA 4X (SW NS) | Outside / Offshore |
+| :--- | :--- | :--- | :--- | :--- |
+| **CFA North** ($39$, $19$, $48.7\%$) | **0.211** $[0.076, 0.426]$ (4) | 0.474 $[0.266, 0.688]$ (9) | 0.053 $[0.006, 0.221]$ (1) | 0.263 $[0.108, 0.484]$ (5) |
+| **CFA South** ($276$, $102$, $37.0\%$) | 0.069 $[0.031, 0.130]$ (7) | **0.559** $[0.462, 0.652]$ (57) | 0.078 $[0.038, 0.143]$ (8) | 0.294 $[0.212, 0.387]$ (30) |
+| **CFA 4X** ($20$, $7$, $35.0\%$) | 0.000 $[0.000, 0.292]$ (0) | 0.000 $[0.000, 0.292]$ (0) | **1.000** $[0.708, 1.000]$ (7) | 0.000 $[0.000, 0.292]$ (0) |
+| **Outside / Offshore** ($360$, $269$, $74.7\%$) | 0.108 $[0.075, 0.149]$ (29) | 0.197 $[0.153, 0.248]$ (53) | 0.000 $[0.000, 0.009]$ (0) | **0.695** $[0.638, 0.748]$ (187) |
+
+Comparing the two matrices isolates the effect of seeding only within viable adult habitat:
+
+- **Strong mid-shelf retention in CFA South**: Under viable-habitat releases, CFA South ($276/439$ viable, $37.0\%$ survival) retains $55.9\%$ ($[0.462, 0.652]$) locally and supplies a smaller downstream subsidy to CFA 4X ($0.078$, $[0.038, 0.143]$ vs. $0.185$ when warm non-viable western shelf releases are included).
+- **Downstream export from CFA North**: Every CFA North shelf release ($39/39$) lies in viable cold habitat ($48.7\%$ survival), with $0.474$ ($[0.266, 0.688]$) exported southwestward to CFA South, $0.211$ ($[0.076, 0.426]$) retained locally, and $0.263$ ($[0.108, 0.484]$) exported offshore.
+- **Habitat contraction and isolation in CFA 4X**: Only $8.1\%$ ($20/247$) of full-domain CFA 4X shelf area satisfies viable cold snow crab habitat ($\text{HSI} > 0$). Filtering out the warm non-viable releases raises CFA 4X's per-source survival rate from $11.7\%$ to $35.0\%$ ($7/20$) and eliminates the apparent return to CFA South ($0.000$, $[0.000, 0.292]$), leaving CFA 4X highly self-retentive ($1.000$, $[0.708, 1.000]$) yet spatially restricted.
 
 ## 3.4 Planned behavioral-ablation and climate-scenario experiments
 
@@ -394,11 +405,11 @@ The production pipeline additionally writes 18 shelf-aligned diagnostic PNGs, th
 
 ## 4.1 Biophysical Mechanisms of Shelf Retention and Connectivity
 
-The baseline trajectories illustrate that snow crab dispersal across the Scotian Shelf is neither purely diffusive nor a simple unidirectional conveyor belt. Although the mean Nova Scotia Current flows southwestward, net settled displacement ($147.5 \pm 88.5\text{ km}$) remains substantially shorter than the displacement expected from unattenuated surface drift over a $\sim 147\text{ d}$ pelagic duration. Three physical--biological interactions account for this retention:
+The baseline trajectories illustrate that snow crab dispersal across the Scotian Shelf is neither purely diffusive nor a simple unidirectional conveyor belt. Although the mean Nova Scotia Current flows southwestward, net settled displacement ($207.8 \pm 124.0\text{ km}$) remains substantially shorter than unattenuated surface drift over a $\sim 170\text{ d}$ pelagic duration. Three physical--biological interactions account for this retention:
 
-- **Vertical shear exploitation via ontogenetic DVM**: Early zoeae occupy upper waters nocturnally for warmer development and descend into slower sub-thermocline layers by day, while competent megalopae deepen to $60\text{--}120\text{ m}$, coupling their final weeks of drift to slower deep-shelf and basin return flows.
-- **Topographic gyres and tidal rectification**: Anticyclonic circulation over shallow banks (Western, Sable Island, Browns) and cyclonic recirculation in inner basins (Emerald, LaHave) trap settling megalopae over cold shelf depressions, explaining the high self-retention in CFA South ($0.759$) and CFA 4X ($0.714$) and the localized return transport from CFA 4X into CFA South ($0.286$).
-- **Boundary export and nursery filtering**: Roughly $29.3\%$ of released larvae exit across the $50\text{ km}$ lateral boundary sponge (primarily offshore across the shelf break or southwestward toward the Gulf of Maine), while another $26.3\%$ reach competence over unsuitable warm or shallow substrates, underscoring that physical transport alone overestimates realized recruitment unless paired with benthic habitat filtering.
+- **Vertical shear exploitation via ontogenetic DVM**: Early zoeae occupy upper waters nocturnally and descend into cooler, slower sub-thermocline layers during local solar daytime, while competent megalopae actively descend to within $20\text{ m}$ of the seabed, coupling their final weeks of drift to slower deep-shelf and basin return flows.
+- **Topographic gyres and tidal rectification**: Anticyclonic circulation over shallow banks (Western, Sable Island, Browns) and cyclonic recirculation in inner basins (Emerald, LaHave) trap settling megalopae over cold shelf depressions, explaining the high self-retention in CFA South ($0.638$) and the northeastward return transport from CFA 4X into CFA South ($0.556$).
+- **Boundary export and nursery filtering**: Roughly $10.5\%$ of released larvae exit across the $50\text{ km}$ lateral boundary sponge, while $44.0\%$ fail to locate suitable cold seabed habitat within the $15\text{ d}$ competence window, underscoring that physical transport alone overestimates realized recruitment unless paired with benthic habitat filtering.
 
 ## 4.2 Phenological Alignment, the Thermal Squeeze Hypothesis, and Range Contraction
 
@@ -411,9 +422,9 @@ Under progressive ocean warming, stenothermal shelf crustaceans face a dual *the
 
 Distinguishing structural findings (driven by shelf geometry, mean circulation, and thermal thresholds) from scenario-dependent sensitivities yields four operational implications for Scotian Shelf snow crab assessment and spatial management:
 
-- **Asymmetric coupling across management boundaries (CFA North $\to$ CFA South)**: In the baseline matrix, CFA North exports a larger share of its settled recruits to CFA South ($0.333$) and adjacent offshore grounds ($0.400$) than it retains locally ($0.267$). Treating CFA North and CFA South as demographically closed units misattributes downstream recruitment subsidies; conversely, CFA North's own persistence likely depends on upstream larval inflow from the southern Gulf of St. Lawrence through Cabot Strait.
-- **Demographic self-reliance and climate vulnerability of CFA 4X**: CFA 4X exhibits high local self-retention ($0.714$) and receives only a modest downstream subsidy from CFA South ($0.083$). Because CFA 4X also sits at the warm southwestern thermal margin of the species' range, declines in local spawning biomass or warming of benthic nurseries above $6\text{--}7\,^\circ\text{C}$ cannot be readily buffered by upstream rescue, supporting conservative, area-specific harvest control rules.
-- **Mid-shelf retention hubs and MPA design**: CFA South retains $75.9\%$ of its settled recruits and also receives recruits from both CFA North ($0.333$) and CFA 4X ($0.286$). Cold inner- and mid-shelf basins and bank flanks within CFA South function as persistent biophysical retention hubs where spatial protections (such as seasonal benthic gear restrictions during peak June--September megalopal settlement and Instar I recruitment) can protect multi-area recruitment capacity.
+- **Asymmetric coupling across management boundaries (CFA North $\to$ CFA South)**: In the baseline matrix, CFA North exports a larger share of its surviving recruits to CFA South ($0.615$, $[0.350, 0.835]$) and offshore grounds ($0.308$) than it retains locally ($0.077$, $[0.008, 0.307]$). Although the CFA North sample size is small ($N_{\text{rel}} = 27$), treating CFA North and CFA South as demographically closed units misattributes downstream recruitment subsidies; conversely, CFA North's own persistence likely depends on upstream larval inflow from the southern Gulf of St. Lawrence through Cabot Strait.
+- **Demographic vulnerability of CFA 4X**: CFA 4X exhibits the lowest per-source settlement rate on the shelf ($16.1\%$, $18/112$) and receives only a modest downstream subsidy from CFA South ($0.075$, $[0.032, 0.148]$). Because CFA 4X sits at the warm southwestern thermal margin of the species' range, declines in local spawning biomass or warming of benthic nurseries above $6\text{--}7\,^\circ\text{C}$ cannot be readily buffered by upstream rescue, supporting conservative, area-specific harvest control rules.
+- **Mid-shelf retention hubs and MPA design**: CFA South retains $63.8\%$ ($[0.529, 0.736]$) of its surviving recruits and receives recruits from both CFA North ($0.615$) and CFA 4X ($0.556$). Cold inner- and mid-shelf basins and bank flanks within CFA South function as persistent biophysical retention hubs where spatial protections (such as seasonal benthic gear restrictions during peak June--September megalopal settlement and Instar I recruitment) can protect multi-area recruitment capacity.
 - **Direct coupling to population assessment (`TethysBio`)**: Because `TethysDrift` and `TethysBio` share identical physiological degree-day, calendar-gate, and survival formulations, the transition matrix $P_{ij}$ can be supplied directly as an explicit spatial recruitment operator in stock-assessment and ecosystem models rather than relying on static stock--recruit curves that ignore circulation variability.
 
 ## 4.4 Weaknesses, Structural Limitations, and Priorities for Validation
@@ -433,7 +444,7 @@ A candid evaluation of model weaknesses defines where the current framework is r
 
 # 5. Conclusions
 
-This study establishes an auditable, decoupled biophysical modeling framework (`TethysFlow`--`TethysDrift`) for snow crab (*Chionoecetes opilio*) larval dispersal and demographic connectivity across the Scotian Shelf, harmonized in biological rate laws with `TethysBio`. Under verified baseline climatology with exact Natural Earth 10m shoreline masking (zero land crossings) and $50\text{ km}$ lateral sponge stopping, spring-hatched larvae (median 18 February) experience a realized pelagic duration of $146.9 \pm 12.8\text{ d}$, disperse a mean of $147.5 \pm 88.5\text{ km}$, and settle successfully at a rate of $44.3\%$ between May and September. Inter-regional connectivity is characterized by strong self-retention in CFA South ($0.759$) and CFA 4X ($0.714$), pronounced southwestward export from CFA North to CFA South ($0.333$), and localized return circulation from CFA 4X to CFA South ($0.286$). Completing the companion behavioral-ablation and CMIP6 warming ensembles under this unified formulation will quantify how projected upper-ocean and benthic warming reshape these source--sink pathways and inform adaptive spatial management across Atlantic Canada.
+This study establishes an auditable, decoupled biophysical modeling framework (`TethysFlow`--`TethysDrift`) for snow crab (*Chionoecetes opilio*) larval dispersal and demographic connectivity across the Scotian Shelf, harmonized in biological rate laws with `TethysBio`. Under verified baseline climatology with local-solar-time DVM, active calendar and `cv_molt` gates, seabed-proximity settlement, exact Natural Earth 10m shoreline masking (zero land crossings), and $50\text{ km}$ lateral sponge stopping, spring-hatched larvae (median 19 February; settled median 24 February) experience a realized pelagic duration of $170.2 \pm 33.9\text{ d}$, disperse a mean of $207.8 \pm 124.0\text{ km}$, and settle successfully at a zero-pelagic-mortality rate of $41.7\%$ between May and December (median 11 August). Inter-regional connectivity is characterized by strong self-retention in CFA South ($0.638$, $[0.529, 0.736]$), pronounced southwestward export from CFA North to CFA South ($0.615$, $[0.350, 0.835]$), and low per-source settlement ($16.1\%$) paired with split retention ($0.444$) and return circulation ($0.556$) in CFA 4X. Completing the companion behavioral-ablation and CMIP6 warming ensembles under this unified formulation will quantify how projected upper-ocean and benthic warming reshape these source--sink pathways and inform adaptive spatial management across Atlantic Canada.
 
 ---
 
