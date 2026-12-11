@@ -356,6 +356,37 @@ function _build_closed_land_polygons(coastline)
     return closed
 end
 
+"""
+    _resolve_drift_coastline(opts, store) -> Vector{NamedTuple}
+
+Coastline rings for a drift run. A run-local `coastline.parquet` wins, then the
+one beside the hydrodynamic store; otherwise the TethysBathy repository
+supplies (or acquires) the rings covering the domain. The bundled offline rings
+are the explicit last resort.
+"""
+function _resolve_drift_coastline(opts::HydrodynamicOptions, store)
+    candidates = String[
+        joinpath(opts.input_dir, "coastline.parquet"),
+        store === nothing ? "" :
+            joinpath(dirname(store.location), "inputs", "coastline.parquet"),
+    ]
+    idx = findfirst(p -> !isempty(p) && isfile(p), candidates)
+    if !isnothing(idx)
+        rings = Tethys.load_coastline_polygons(candidates[idx])
+        if !isempty(rings)
+            println("Coastline: loaded $(length(rings)) polygon(s) from $(candidates[idx]).")
+            return rings
+        end
+    end
+    region = (
+        minimum(opts.domain_lon) - 2.0, maximum(opts.domain_lon) + 2.0,
+        minimum(opts.domain_lat) - 2.0, maximum(opts.domain_lat) + 2.0,
+    )
+    println("Coastline: resolving from the TethysBathy repository for $(region)...")
+    return TethysBathy.resolve_coastline(
+        region = region, fallback = :bundled, verbose = false)
+end
+
 function _build_static_wet_mask(
     fw::_FlowWindowInterpolator;
     bathy_elevation::Union{Nothing, AbstractMatrix} = nothing,
@@ -609,20 +640,7 @@ function run_segment_tracking(; opts::HydrodynamicOptions = HydrodynamicOptions(
 
     # Resolve coastline polygons BEFORE spawning so land rejection uses real shoreline
     # geometry at both initialization and transport steps.
-    coast_candidates = String[
-        joinpath(opts.input_dir, "coastline.parquet"),
-        isnothing(store) ? "" : joinpath(dirname(store.location), "inputs", "coastline.parquet"),
-        joinpath(Tethys.store_path("natural_earth_10m"), "coastline.parquet")
-    ]
-    coast_path = findfirst(p -> !isempty(p) && isfile(p), coast_candidates)
-    coast_polys = isnothing(coast_path) ? nothing :
-                  Tethys.load_coastline_polygons(coast_candidates[coast_path])
-    if !isnothing(coast_polys) && isempty(coast_polys)
-        coast_polys = nothing
-    end
-    if !isnothing(coast_polys)
-        println("Coastline: loaded $(length(coast_polys)) polygon(s) from $(coast_candidates[coast_path]).")
-    end
+    coast_polys = _resolve_drift_coastline(opts, store)
 
     # Seabed bathymetric elevation. Built *before* anything uses it, so the spawn and
     # the advection sit on the same sea floor.
@@ -1372,17 +1390,7 @@ function run_segment_visualize(;
         (try open_hydrodynamics(hydro_location) catch; nothing end) : nothing
     bathy_data = _larval_bathymetry(opts, hydro_store)
 
-    viz_coast_candidates = String[
-        joinpath(opts.input_dir, "coastline.parquet"),
-        isnothing(hydro_store) ? "" : joinpath(dirname(hydro_store.location), "inputs", "coastline.parquet"),
-        joinpath(Tethys.store_path("natural_earth_10m"), "coastline.parquet")
-    ]
-    viz_coast_idx = findfirst(p -> !isempty(p) && isfile(p), viz_coast_candidates)
-    viz_coast = isnothing(viz_coast_idx) ? nothing :
-                Tethys.load_coastline_polygons(viz_coast_candidates[viz_coast_idx])
-    if !isnothing(viz_coast) && isempty(viz_coast)
-        viz_coast = nothing
-    end
+    viz_coast = _resolve_drift_coastline(opts, hydro_store)
 
     lon_b = range(opts.domain_lon[1], opts.domain_lon[2], length = opts.grid_size[1])
     lat_b = range(opts.domain_lat[1], opts.domain_lat[2], length = opts.grid_size[2])
@@ -1967,40 +1975,19 @@ function _larval_bathymetry(opts::HydrodynamicOptions, store)
     else
         lon_r, lat_r = opts.domain_lon, opts.domain_lat
     end
-    println("Seabed: no relief in the store; resolving a bathymetry product from the central " *
-            "lakehouse, as the ocean half would.")
-    # A durable destination in the lakehouse, keyed by the resolved source. Without one the
-    # data layer writes to `inputs/bathymetry.zarr` in the caller's working directory -- which
-    # is this package's directory, is not shared with the ocean half, and cannot be rewritten
-    # once it exists. Naming the store makes the product machine-shared, as every other
-    # assimilated input is, and makes a second run a cache hit.
-    src = Tethys.preferred_bathymetry_source(; lon_range = lon_r, lat_range = lat_r)
-    destination = joinpath(Tethys.store_path(String(src)), "bathymetry.zarr")
+    println("Seabed: no relief in the store; resolving a bathymetry product from the " *
+            "TethysBathy repository, as the ocean half would.")
+    region = (lon_r[1], lon_r[2], lat_r[1], lat_r[2])
     arr = try
-        ds = if ispath(destination)
-            Tethys.load_dataset(destination)
-        else
-            Tethys.bathymetry_dataset(;
-                source = src, lon_range = lon_r, lat_range = lat_r,
-                output_path = destination, verbose = false)
-        end
-        elev_var = haskey(ds.variables, "elevation") ? "elevation" :
-                   first(Tethys.variables_like(ds, ["elevation", "altitude", "z", "topo"]))
-        elev_ga = ds.variables[elev_var]
-        perm = Tethys.dim_permutation(elev_ga.dims, :lon, :lat)
-        lon_c, _ = Tethys.axis(ds, :lon)
-        lat_c, _ = Tethys.axis(ds, :lat)
-        raw = Array{Float64}(elev_ga.data)
-        elev = ndims(raw) == 1 ? reshape(raw, :, 1) : permutedims(raw, perm)
-        (elevation = elev, lon = lon_c, lat = lat_c)
+        TethysBathy.resolve_bathymetry_field(; region = region, verbose = false)
     catch err
-        error("No seabed is available. The store carries no `bottom_height` and the central " *
-              "lakehouse holds no bathymetry product for lon $(lon_r) lat $(lat_r) " *
+        error("No seabed is available. The store carries no `bottom_height` and the TethysBathy " *
+              "repository holds no bathymetry product for lon $(lon_r) lat $(lat_r) " *
               "($(sprint(showerror, err))). A larval run placed on a sea floor nobody " *
               "measured would be a different simulation: run TethysFlowRun.jl once to " *
-              "assimilate a product, or fetch one with `Tethys.fetch_input`.")
+              "assimilate a product, or register one with `TethysBathy.ingest_source!`.")
     end
-    println("  seabed: $(length(arr.lon)) x $(length(arr.lat)) grid, source $(src)")
+    println("  seabed: $(length(arr.lon)) x $(length(arr.lat)) grid, source $(arr.source)")
     return (elevation = Float64.(arr.elevation),
             lon = Float64.(collect(arr.lon)),
             lat = Float64.(collect(arr.lat)))

@@ -506,7 +506,19 @@ function intersect_polygon_with_coastline(
         return (Float64.(poly_lons), Float64.(poly_lats))
     end
 
-    coast = isnothing(coastline) ? Tethys.load_coastline_polygons() : coastline
+    coast = if isnothing(coastline)
+        # The repository is the source of truth for shoreline rings; the
+        # polygon bounds are the search window (padded so a degenerate
+        # polygon still yields a valid region).
+        pad = 1e-6
+        region = (minimum(poly_lons) - pad, maximum(poly_lons) + pad,
+                  minimum(poly_lats) - pad, maximum(poly_lats) + pad)
+        TethysBathy.resolve_coastline(
+            region = region, sources = [:natural_earth], fallback = :bundled,
+            verbose = false)
+    else
+        coastline
+    end
 
     out_lons = Float64[]
     out_lats = Float64[]

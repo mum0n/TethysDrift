@@ -3,6 +3,9 @@
 Snow-crab larval-connectivity modelling. It tracks snow-crab larvae through a
 realized ocean simulation and derives recruitment and connectivity metrics.
 
+Bathymetry and coastline are resolved through the shared `TethysBathy`
+repository; run-local coastline files are caches only.
+
 Interactive dashboard: [https://mum0n.github.io/TethysDrift/](https://mum0n.github.io/TethysDrift/)
 
 ## What it does

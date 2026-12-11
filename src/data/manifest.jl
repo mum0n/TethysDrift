@@ -9,7 +9,7 @@ TethysDrift run adds nothing to that machinery and should not carry a copy of it
 """
 module Manifest
 
-using Tethys.Manifest
+using TethysClimateData.Manifest
 
 # Re-export the public interface so callers write `Manifest.fetch_input`.
 export DATA_SOURCES, DataSource, fetch_input, input_dir, file_digest, data_provenance,

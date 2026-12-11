@@ -1389,7 +1389,7 @@ function compute_ensemble_model_average(
 end
 
 """
-    publish_lakehouse_dataset!(catalog::Tethys.CatalogModule.TethysDataCatalog,
+    publish_lakehouse_dataset!(catalog::TethysDataCatalog,
                           storage_path::AbstractString;
                           key::Symbol,
                           name::String,
@@ -1398,12 +1398,12 @@ end
 Publish particle tracking simulation outputs (e.g. dispersal kernels, connectivity)
 directly into the Tethys Lakehouse repository under the `:derived` (Gold) tier.
 """
-function publish_lakehouse_dataset!(catalog::Tethys.CatalogModule.TethysDataCatalog,
+function publish_lakehouse_dataset!(catalog::TethysDataCatalog,
                                storage_path::AbstractString;
                                key::Symbol,
                                name::String,
                                derived_from::Vector{Symbol} = Symbol[])
-    return Tethys.publish_dataset!(
+    return TethysClimateData.publish_dataset!(
         catalog,
         String(storage_path);
         key = key,

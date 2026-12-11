@@ -1808,7 +1808,7 @@ function initialize_larval_particles(
 
     # Fast deterministic marine grid sampling if a dataset is available and there is no strict
     # unbuffered polygon. The sampling takes a `TethysDataset`, so a run resolves one through
-    # `Tethys.bathymetry_dataset` and passes it; nothing here opens a file.
+    # `TethysClimateData.bathymetry_dataset` and passes it; nothing here opens a file.
     use_grid_sampling = (resolved_bathy isa TethysDataset) &&
                         (isnothing(resolved_stratum_poly) || buffer_km > 0.0)
 
@@ -1836,7 +1836,7 @@ function initialize_larval_particles(
             # Arrays, in the `(elevation, lon, lat)` contract `bathymetry_arrays` returns.
             hasproperty(resolved_bathy, :elevation) || error(
                 "Bathymetry NamedTuple has no `elevation` field; it has " *
-                "$(propertynames(resolved_bathy)). Use `Tethys.bathymetry_arrays` " *
+                "$(propertynames(resolved_bathy)). Use `TethysClimateData.bathymetry_arrays` " *
                 "to build one.")
             Tethys.get_bathymetry_interpolator(
                 Float64.(resolved_bathy.elevation),
