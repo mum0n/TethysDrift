@@ -413,6 +413,7 @@ function save_simulation_run!(
     elseif group isa GeoParquetStorage
         base_dir = _storage_base_dir(group)
         mkpath(base_dir)
+        runs_path = joinpath(base_dir, "runs.parquet")
 
         n_p = size(canonical_trajs.lons, 1)
         n_t = size(canonical_trajs.lons, 2)
@@ -438,6 +439,7 @@ function save_simulation_run!(
         col_depth = Vector{Float64}(undef, n_total)
         col_temp = Vector{Float64}(undef, n_total)
         col_dd = Vector{Float64}(undef, n_total)
+        col_surv = Vector{Float64}(undef, n_total)
         col_stage = Vector{String}(undef, n_total)
         col_alive = Vector{Bool}(undef, n_total)
         col_settle = Vector{String}(undef, n_total)
@@ -458,6 +460,7 @@ function save_simulation_run!(
                 col_depth[idx] = Float64(depths[p, t])
                 col_temp[idx] = Float64(temps[p, t])
                 col_dd[idx] = Float64(dds[p, t])
+                col_surv[idx] = Float64(canonical_trajs.survival_probability[p, t])
                 col_stage[idx] = stages isa AbstractMatrix ? string(stages[p, t]) : string(stages[p])
                 col_alive[idx] = alive isa AbstractMatrix ? Bool(alive[p, t]) : Bool(p_alive)
                 col_settle[idx] = settle isa AbstractMatrix ? string(settle[p, t]) : string(p_settle)
@@ -479,7 +482,7 @@ function save_simulation_run!(
             depth = col_depth,
             temperature = col_temp,
             degree_days = col_dd,
-            survival_probability = fill(1.0, n_total),
+            survival_probability = col_surv,
             stage = col_stage,
             alive = col_alive,
             settlement_status = col_settle,
@@ -517,14 +520,19 @@ function save_simulation_run!(
         )
 
         if isfile(runs_path)
+            # A read failure must not silently replace the archive with a single run:
+            # that destroys every earlier run record. Fail and let the caller repair
+            # or move the file.
             try
                 existing_runs = copy(GeoParquet.read(runs_path))
                 filter!(r -> r.run_id != run_id, existing_runs)
                 append!(existing_runs, run_row)
                 GC.gc()
                 GeoParquet.write(runs_path, existing_runs, (:geometry,); compression_codec = :zstd)
-            catch
-                GeoParquet.write(runs_path, run_row, (:geometry,); compression_codec = :zstd)
+            catch err
+                error("Could not update the existing runs archive at $(runs_path) " *
+                      "($(sprint(showerror, err))). Refusing to overwrite it with a " *
+                      "single run; move or repair the file and retry.")
             end
         else
             GeoParquet.write(runs_path, run_row, (:geometry,); compression_codec = :zstd)
@@ -561,6 +569,11 @@ function save_simulation_run!(
             g_v = Vector{Float64}(undef, nx * ny)
             g_diff = Vector{Float64}(undef, nx * ny)
             g_dens = Vector{Float64}(undef, nx * ny)
+            # The driver names the field `density`; older archives used
+            # `settlement_density`. Accept either, but not neither.
+            dens_field = hasproperty(gridded_dispersal, :density) ? gridded_dispersal.density :
+                         hasproperty(gridded_dispersal, :settlement_density) ? gridded_dispersal.settlement_density :
+                         error("gridded_dispersal carries neither :density nor :settlement_density")
 
             g_idx = 1
             for i in 1:nx, j in 1:ny
@@ -571,7 +584,7 @@ function save_simulation_run!(
                 g_u[g_idx] = Float64(gridded_dispersal.u_mean[i, j])
                 g_v[g_idx] = Float64(gridded_dispersal.v_mean[i, j])
                 g_diff[g_idx] = Float64(gridded_dispersal.diffusivity[i, j])
-                g_dens[g_idx] = Float64(gridded_dispersal.settlement_density[i, j])
+                g_dens[g_idx] = Float64(dens_field[i, j])
                 g_idx += 1
             end
             g_geom = [GeoInterface.Point(g_lons[k], g_lats[k]) for k in 1:(nx * ny)]
@@ -757,9 +770,11 @@ function load_trajectories_namedtuple(
         depths = fill(NaN, n_p, n_t)
         temps = fill(NaN, n_p, n_t)
         dds = fill(NaN, n_p, n_t)
+        survs = fill(NaN, n_p, n_t)
         stages = fill("", n_p, n_t)
         alive_vec = fill(true, n_p)
         settle_vec = fill("pelagic", n_p)
+        has_surv = "survival_probability" in names(df)
 
         for row in eachrow(df)
             i = pid_map[row.particle_id]
@@ -769,6 +784,7 @@ function load_trajectories_namedtuple(
             depths[i, j] = row.depth
             temps[i, j] = row.temperature
             dds[i, j] = row.degree_days
+            has_surv && (survs[i, j] = row.survival_probability)
             stages[i, j] = row.stage
             alive_vec[i] = row.alive
             settle_vec[i] = row.settlement_status
@@ -781,7 +797,7 @@ function load_trajectories_namedtuple(
             temperatures = temps,
             degree_days = dds,
             degree_days_timeseries = dds,
-            survival_probability = fill(1.0, n_p, n_t),
+            survival_probability = survs,
             stages = stages,
             alive = alive_vec,
             settlement_status = settle_vec,
@@ -849,6 +865,10 @@ function load_trajectories_df(
             end
             return df
         end
+        # No stored trajectory file for this run. Returning an empty table stops the
+        # call chain here; falling through would call load_trajectories_namedtuple,
+        # which calls this function again for a GeoParquet storage and recurse forever.
+        return DataFrame()
     end
 
     trajs = load_trajectories_namedtuple(group, run_id; max_particles = max_particles)
@@ -1122,7 +1142,9 @@ function load_gridded_dispersal(
                 u_mean = haskey(rg, "u_mean") ? Array(rg["u_mean"]) : Matrix{Float64}(undef, 0, 0),
                 v_mean = haskey(rg, "v_mean") ? Array(rg["v_mean"]) : Matrix{Float64}(undef, 0, 0),
                 diffusivity = haskey(rg, "diffusivity") ? Array(rg["diffusivity"]) : Matrix{Float64}(undef, 0, 0),
-                settlement_density = haskey(rg, "settlement_density") ? Array(rg["settlement_density"]) : Matrix{Float64}(undef, 0, 0),
+                settlement_density = haskey(rg, "settlement_density") ? Array(rg["settlement_density"]) :
+                                     haskey(rg, "density") ? Array(rg["density"]) :
+                                     Matrix{Float64}(undef, 0, 0),
                 mean_exposure_temperature = haskey(rg, "mean_exposure_temperature") ? Array(rg["mean_exposure_temperature"]) : Matrix{Float64}(undef, 0, 0),
                 mean_degree_days = haskey(rg, "mean_degree_days") ? Array(rg["mean_degree_days"]) : Matrix{Float64}(undef, 0, 0),
                 sample_count = haskey(rg, "sample_count") ? Array(rg["sample_count"]) : Matrix{Int}(undef, 0, 0)
@@ -1334,8 +1356,15 @@ function compute_ensemble_model_average(
         end
         conn = load_connectivity_matrix(group, id_str)
 
+        run_strata = [string(s) for s in conn.strata_names]
         if r_idx == 1
-            strata_names_ref = [string(s) for s in conn.strata_names]
+            strata_names_ref = run_strata
+        elseif run_strata != strata_names_ref
+            # Same-size matrices with a different stratum order would be averaged
+            # entry by entry and silently mix up which source goes where.
+            error("Run '$(id_str)' has strata $(run_strata), but the ensemble " *
+                  "reference is $(strata_names_ref). Refusing to average matrices " *
+                  "with different stratum ordering.")
         end
 
         push!(matrices, conn.matrix)

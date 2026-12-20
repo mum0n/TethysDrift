@@ -47,14 +47,6 @@ using Distributions: quantile, Normal, Beta, cdf, LogNormal, Poisson
 # ==============================================================================
 
 """
-    PELAGIC_STAGE_LABELS
-
-The stage index, in the sibling IBM's order: 0 is the egg, 1 zoea I, 2 zoea II, 3 the
-megalopa. The pelagic stages this package models are 1, 2 and 3.
-"""
-const PELAGIC_STAGE_LABELS = ("egg", "zoea1", "zoea2", "megalopa")
-
-"""
     PELAGIC_DEGREE_DAYS
 
 The per-stage developmental requirement, in °C·d above `temp_base_degreedays`, for the
@@ -99,19 +91,6 @@ thermal gate would hold a zoea I for 60 days and a cohort for half a year.
 const LARVAL_MAX_INTERMOLT_DAYS = 84.0
 
 """
-    MOLT_THERMAL_ONSET, MOLT_THERMAL_BANDWIDTH
-
-The ecdysial thermal inhibition, in °C: moulting is scaled by
-`max(0, 1 - ((T - onset) / bandwidth)^2)`, so it is unaffected at or below the onset and
-is suppressed entirely `bandwidth` degrees above it.
-
-The onset must sit above the warmest temperature reached during the molt season, or the
-inhibition silently shuts molting off for part or all of the season.
-"""
-const MOLT_THERMAL_ONSET = 10.0
-const MOLT_THERMAL_BANDWIDTH = 3.0
-
-"""
     AGGREGATE_TRANSITION_HAZARD
 
 Daily pelagic stage-transition rate `h0` (day⁻¹) matching `TethysBio`'s
@@ -145,8 +124,10 @@ temperatures. Default `Ea_eV = 0.55` eV corresponds to `Q10 ≈ 2.34` at 3 °C.
     Ea_eV::Real = HATCH_ARRHENIUS_EA_EV,
     T_ref_C::Real = HATCH_TEMP_REF_C
 )::Float64
-    T_K = max(270.0, Float64(T_celsius) + 273.15)
+    T_K = Float64(T_celsius) + 273.15
+    T_K > 0.0 || error("Temperature $(T_celsius) °C is below absolute zero.")
     T_ref_K = Float64(T_ref_C) + 273.15
+    T_ref_K > 0.0 || error("Reference temperature $(T_ref_C) °C is below absolute zero.")
     return exp(-(Float64(Ea_eV) / BOLTZMANN_EV_PER_K) * (1.0 / T_K - 1.0 / T_ref_K))
 end
 
@@ -168,7 +149,9 @@ Arrhenius-scaled physiological degree-day increment aligned with
     Ea_eV::Real = HATCH_ARRHENIUS_EA_EV,
     T_ref_C::Real = HATCH_TEMP_REF_C
 )::Float64
-    ref_daily_dd = max(0.5, Float64(T_ref_C) - Float64(temp_base_degreedays))
+    ref_daily_dd = Float64(T_ref_C) - Float64(temp_base_degreedays)
+    ref_daily_dd > 0.0 || error(
+        "T_ref_C ($(T_ref_C)) must exceed temp_base_degreedays ($(temp_base_degreedays)).")
     return ref_daily_dd * arrhenius_hatch_rate(T_celsius; Ea_eV = Ea_eV, T_ref_C = T_ref_C) * Float64(dt_days)
 end
 
@@ -223,7 +206,8 @@ function sample_brood_hatch_times(
     d_end   = Float64(hatch_window_end_doy)
     d_end > d_start || error("hatch_window_end_doy ($d_end) must exceed hatch_window_start_doy ($d_start).")
     win_len = d_end - d_start
-    sigma   = max(1.0, Float64(hatch_sd_days))
+    sigma   = Float64(hatch_sd_days)
+    sigma > 0.0 || error("hatch_sd_days must be positive (got $(hatch_sd_days)).")
 
     # Sample time OUTER, particles INNER so two-snapshot sliding-window Zarr readers
     # load each seasonal snapshot once instead of thrashing disk per particle.
@@ -260,6 +244,12 @@ function sample_brood_hatch_times(
             "(requires $(round(required_days, digits = 1)) d). " *
             "Adjust [biology] hydro_start_days or track_duration_days."
         )
+    end
+
+    n_no_temp = count(==(0), t_cnts)
+    if !isnothing(temperature_fn) && n_no_temp > 0
+        @warn "$(n_no_temp) release site(s) had no finite temperature sample; " *
+              "the default $(default_temperature) °C was used for their hatch times."
     end
 
     margin = min(10.0, 0.2 * win_len)
@@ -301,9 +291,9 @@ end
 
 The baseline daily mortality rate for a pelagic stage, in day⁻¹.
 
-`hazards` is `[zoea1, zoea2, megalopa]`. A stage with no entry falls back to the first
-value, so a configuration that lists only one hazard applies it to every stage rather
-than to none.
+`hazards` is `[zoea1, zoea2, megalopa]`. A stage beyond the end of the list reuses
+the last entry, so a configuration that lists only one hazard applies it to every
+stage rather than to none; an empty list is treated as the default `0.02 day⁻¹`.
 
 A larva that has SETTLED is no longer pelagic, but it is not immortal either: it
 takes the fourth entry of `hazards` when present, and falls back to `0.0015` day⁻¹
@@ -377,28 +367,6 @@ carries the benthic hazard, and is not subject to the pelagic thermal envelope.
 @inline is_pelagic_stage(stage::Symbol) = molt_stage_index(stage) > 0
 
 
-"""
-    molt_thermal_inhibition(temperature_celsius::Real; onset = MOLT_THERMAL_ONSET,
-                            bandwidth = MOLT_THERMAL_BANDWIDTH) -> Float64
-
-The factor by which warm water suppresses moulting, in `[0, 1]`.
-
-This is applied to the DAILY DEGREE-DAY INCREMENT rather than to the stage transition
-probability, for a reason that is not cosmetic: the increment is monotone in time, so
-the accumulated degree-days stay monotone and a larva can never regress a stage. Scaling
-the transition probability instead would let a larva that had already reached its
-threshold un-moult when the water warmed, and the stage could then oscillate.
-"""
-@inline function molt_thermal_inhibition(temperature_celsius::Real;
-                                         onset::Real = MOLT_THERMAL_ONSET,
-                                         bandwidth::Real = MOLT_THERMAL_BANDWIDTH)
-    T = Float64(temperature_celsius)
-    onset <= T || return 1.0
-    w = Float64(bandwidth)
-    w <= 0 && return 1.0
-    return max(0.0, 1.0 - ((T - Float64(onset)) / w)^2)
-end
-
 # ==============================================================================
 # Stochastic dispersion helpers
 #
@@ -426,27 +394,6 @@ positive by construction, so there is nothing to clamp and no such artifact.
 @inline function lognormal_sigma(cv::Real)
     c = abs(Float64(cv))
     return c > 0 ? sqrt(log1p(c * c)) : 0.0
-end
-
-"""
-    draw_lognormal_mean(base::Real, cv::Real, rng) -> Float64
-
-Draw a positive, right-skewed value with population mean `base` and coefficient
-of variation `cv`.
-
-Parameterisation is mean-preserving: `σ = sqrt(log(1 + cv²))` and the draw is
-`base * exp(σ·z − σ²/2)` with `z ~ Normal(0,1)`, so `E[draw] = base` and
-`CV[draw] = cv` exactly. The `−σ²/2` term is what shifts the lognormal's median
-below its mean; omitting it would make the mean `base·exp(σ²/2)`, i.e. turning a
-`cv` up would also raise the expected rate.
-
-At `cv == 0` the result is exactly `base`.
-"""
-@inline function draw_lognormal_mean(base::Real, cv::Real, rng::AbstractRNG)
-    b = Float64(base)
-    σ = lognormal_sigma(cv)
-    σ > 0 || return b
-    return b * exp(σ * randn(rng) - 0.5 * σ * σ)
 end
 
 """
@@ -668,7 +615,8 @@ function diel_vertical_migration_velocity(
     ascent_speed::Real = 0.010,
     surface_target::Real = -10.0,
     competent_descent::Bool = false,
-    z_bottom::Union{Nothing, Real} = nothing
+    z_bottom::Union{Nothing, Real} = nothing,
+    enable_dvm::Bool = true
 )
     if stage == :instar1_settled || stage == :dead
         return 0.0
@@ -682,6 +630,10 @@ function diel_vertical_migration_velocity(
             relaxation_depth = relaxation_depth
         )
     end
+
+    # Ascent and competent descent are ontogenetic behaviors independent of DVM;
+    # the diel oscillation itself is what `enable_dvm` switches off.
+    enable_dvm || competent_descent || return 0.0
 
     z_day, z_night, w_max = if stage == :zoea1
         (Float64(day_depth), Float64(night_depth), Float64(max_swim_speed))
@@ -864,27 +816,6 @@ function molt_cdf(base::Real, cv::Real)
 end
 
 """
-    molt_probability(F::MoltCDF, degree_days::Real) -> Float64
-
-Fraction of the cohort that has reached the developmental threshold by `degree_days`, on a 0-to-1
-scale: 0 at zero degree-days, approaching 1 for large `degree_days`.
-
-This is the quantity compared against a larva's developmental quantile, and — evaluated at the
-**cohort mean** degree-days — is directly interpretable as "the proportion of the cohort that has
-completed molting by now". Returned strictly inside `(0, 1)` except at the degenerate `cv = 0`
-limit, where it is the step function at `base`.
-
-Named `molt_probability` rather than `cdf` to avoid shadowing `Distributions.cdf`, which is in
-scope here; the evaluation still goes through the normal CDF for accuracy.
-"""
-@inline function molt_probability(F::MoltCDF, degree_days::Real)
-    d = Float64(degree_days)
-    d <= 0 && return 0.0
-    F.sigma_log <= 0 && return (d >= exp(F.mu_log) ? 1.0 : 0.0)
-    return cdf(Normal(F.mu_log, F.sigma_log), log(d))
-end
-
-"""
     threshold(F::MoltCDF, u::Real) -> Float64
 
 Inverse CDF: the degree-day threshold reached by a larva whose developmental quantile is `u`.
@@ -1042,131 +973,14 @@ function molt_schedule(;
         "got $(length(degree_days_larval))"))
     b = (Float64(degree_days_larval[2]), Float64(degree_days_larval[3]),
          Float64(degree_days_larval[4]))
-    all(>=(0.0), b) || throw(ArgumentError(
-        "the per-stage degree-day requirements must not be negative, got $(b)"))
+    all(>(0.0), b) || throw(ArgumentError(
+        "the pelagic per-stage degree-day requirements must be positive, got $(b)"))
     return (molt_cdf(b[1], cv_molt), molt_cdf(b[2], cv_molt), molt_cdf(b[3], cv_molt))
 end
 
 # Which stage index a symbol occupies: :zoea1 = 1 (needs t1), :zoea2 = 2 (t2), :megalopa = 3 (t3).
 @inline molt_stage_index(stage::Symbol) =
     stage === :zoea1 ? 1 : stage === :zoea2 ? 2 : stage === :megalopa ? 3 : 0
-
-"""
-    update_larval_stage(current_stage::Symbol, degree_days::Real, schedule, developmental_u::Real)
-
-Advance a larva's ontogenetic stage from its accumulated thermal degree-days, a **global
-per-stage threshold schedule**, and the larva's **developmental quantile**.
-
-A larva moults once the cohort-wide probability of having reached the threshold,
-`cdf(schedule[k], degree_days)`, passes its own fixed quantile `developmental_u`. Because
-`developmental_u ∈ [0, 1]` is constant and degree-days are non-decreasing, the returned stage is
-monotone non-decreasing: a larva can never regress.
-
-`developmental_u` is a **developmental percentile** — a fixed draw from `Uniform(0, 1)` per larva,
-reused for all three transitions, so a fast developer stays a fast developer. This models
-developmental rate as an individual quality rather than as independent noise at each stage, and
-makes the three stage durations rank-correlated for an individual.
-
-!!! note "Direction of the quantile: small `u` is a FAST developer"
-    Because a larva moults once the cohort CDF `F(D)` has risen past its own percentile, a **small**
-    `u` is a **fast** developer (it moults early) and a **large** `u` is a **slow** one. In the
-    default `cv_molt = 0.25` case with a `270 DD` per-stage requirement, `u = 0.1` moults at
-    roughly 191 degree-days and `u = 0.9` at roughly 359. This is the standard inverse-transform
-    construction: `u` indexes the *threshold*
-    distribution, so a high percentile is a high requirement. If you want the opposite sense
-    (large `u` = fast), draw `1 - rand()` instead; the two are equivalent.
-
-For a monotone CDF this rule is identical to the per-larva threshold rule
-(`u ≤ F(d)` ⟺ `d ≥ F⁻¹(u)`); the CDF form is used because it makes the 0-to-1
-probability structure explicit and the threshold implicit.
-
-# Inputs
-- `current_stage::Symbol`: Present stage.
-- `degree_days::Real`: Accumulated degree-days (°C · days).
-- `schedule`: `NTuple{3, MoltCDF}` from [`molt_schedule`](@ref).
-- `developmental_u::Real`: The larva's fixed developmental quantile in `[0, 1]`.
-- `days_in_stage::Real`: Time the larva has spent in its present stage, in days. Used
-  with `min_stage_days` to enforce the calendar floor.
-- `min_stage_days::Real`: The minimum time the larva must spend in this stage before it
-  may leave it, in days. `nothing` disables the floor.
-
-# Outputs
-- `Symbol`: `:zoea1`, `:zoea2`, `:megalopa`, `:instar1_settled`, or the input stage if `:dead`.
-"""
-function update_larval_stage(
-    current_stage::Symbol,
-    degree_days::Real,
-    schedule::NTuple{3, MoltCDF},
-    developmental_u::Real;
-    days_in_stage::Union{Nothing, Real} = nothing,
-    min_stage_days::Union{Nothing, Real} = nothing
-)
-    (current_stage === :dead || current_stage === :instar1_settled) && return current_stage
-    k = molt_stage_index(current_stage)
-    k == 0 && return current_stage
-    # The calendar floor: a larva cannot leave a stage before the shortest stage anyone
-    # has observed, whatever the degree-days say. Without it a warm larva moults in a
-    # week, which is not a stage transition anybody has recorded.
-    if !isnothing(min_stage_days) && !isnothing(days_in_stage) &&
-       Float64(days_in_stage) < Float64(min_stage_days)
-        return current_stage
-    end
-    p = molt_probability(schedule[k], degree_days)
-    # Guard on p > 0 as well as u <= p: at the deterministic limit p is exactly 0 below the base
-    # threshold, and `0.0 <= 0.0` would otherwise let a larva whose quantile is exactly 0 molt
-    # before it had accumulated any degree-days at all.
-    (p > 0.0 && developmental_u <= p) || return current_stage
-    return k == 1 ? :zoea2 : k == 2 ? :megalopa : :instar1_settled
-end
-
-# Backwards-compatible keyword form: builds the schedule per call. Prefer passing a prebuilt
-# schedule plus a fixed quantile in time-stepping loops.
-function update_larval_stage(
-    current_stage::Symbol,
-    degree_days::Real;
-    degree_days_larval::Tuple = PELAGIC_DEGREE_DAYS,
-    cv_molt::Real = 0.0,
-    developmental_u::Real = 0.0,
-    days_in_stage::Union{Nothing, Real} = nothing,
-    min_stage_days::Union{Nothing, Real} = nothing,
-    rng::AbstractRNG = Random.default_rng()
-)
-    if cv_molt > 0 && developmental_u == 0.0
-        @warn "update_larval_stage called with cv_molt = $(cv_molt) and the default " *
-              "developmental_u = 0.0, so every larva is the slowest possible developer. Draw " *
-              "developmental_u = rand(rng) once per larva and pass it explicitly."
-    end
-    sched = molt_schedule(degree_days_larval = degree_days_larval, cv_molt = cv_molt)
-    return update_larval_stage(current_stage, degree_days, sched, developmental_u;
-                                days_in_stage = days_in_stage,
-                                min_stage_days = min_stage_days)
-end
-
-"""
-    cohort_molt_fraction(schedule, mean_degree_days) -> NTuple{3, Float64}
-
-The threshold CDF evaluated at an accumulated degree-day: `(F₁(D), F₂(D), F₃(D))`.
-
-This is the 0-to-1 probability scale the per-larva developmental quantiles are compared
-against, and it answers "what fraction of a cohort with this accumulated thermal time has
-passed the k-th threshold".
-
-It is NOT, on its own, a cohort diagnostic. The degree-days are accumulated PER STAGE and
-reset at each ecdysis, so a cohort's mean degree-day is an average over larvae in
-DIFFERENT stages, each counting from its own last ecdysis: the mean of the per-stage
-accumulations is not an accumulation any larva has. Reading this function at the cohort
-mean therefore says more about the cohort's stage mix than about its development, and
-with the per-stage thresholds it can saturate the second and third transitions while
-every larva is still in the first.
-
-For the quantity that does describe the cohort's development -- the fraction that has
-actually COMPLETED each transition -- see [`cohort_transition_fractions`](@ref).
-"""
-@inline function cohort_molt_fraction(schedule::NTuple{3, MoltCDF}, mean_degree_days::Real)
-    return (molt_probability(schedule[1], mean_degree_days),
-            molt_probability(schedule[2], mean_degree_days),
-            molt_probability(schedule[3], mean_degree_days))
-end
 
 """
     stage_rank(stage::Symbol) -> Int
@@ -1478,8 +1292,13 @@ function larval_transport_step(
     stokes_decay_depth::Real = 10.0,
     max_current_speed::Union{Nothing, Real} = 3.0,
     bathymetry_gradient::Union{Nothing, Tuple{<:Real, <:Real}} = nothing,
+    enable_dvm::Bool = true,
     rng::AbstractRNG = Random.default_rng()
 )
+    (κ_h >= 0.0 && κ_v >= 0.0) || error(
+        "κ_h and κ_v must be non-negative (got $(κ_h), $(κ_v)).")
+    dt >= 0.0 || error("dt must be non-negative (got $(dt)).")
+
     # If settled on bottom or dead, particle remains at seabed
     if stage == :instar1_settled
         return (Float64(x), Float64(y), Float64(z_bottom))
@@ -1540,7 +1359,8 @@ function larval_transport_step(
         megalopa_day_depth = megalopa_day_depth,
         megalopa_night_depth = megalopa_night_depth,
         zoea2_depth_factor = zoea2_depth_factor,
-        megalopa_swim_factor = megalopa_swim_factor
+        megalopa_swim_factor = megalopa_swim_factor,
+        enable_dvm = enable_dvm
     )
     w_sink = enable_sinking ? larval_passive_sinking_velocity(
         stage,
@@ -1581,8 +1401,16 @@ function larval_transport_step(
     end
     z_new = z + dz_meters
 
-    # Reflecting (no-flux) vertical boundaries: larvae cannot exit surface or penetrate seabed
-    z_new = clamp(z_new, z_bottom, z_surface)
+    # Reflecting (no-flux) vertical boundaries: mirror the overshoot rather than
+    # pinning particles on the wall. A `clamp` accumulates mass exactly at the
+    # boundary, where the BBL factor is zero and horizontal advection vanishes.
+    z_lo = Float64(z_bottom)
+    z_hi = Float64(z_surface)
+    z_lo <= z_hi || error(
+        "z_bottom ($(z_lo)) must not exceed z_surface ($(z_hi)).")
+    span_z = z_hi - z_lo
+    z_new = span_z > 0.0 ?
+            z_lo + span_z - abs(mod(z_new - z_lo, 2.0 * span_z) - span_z) : z_lo
 
     # Land boundary condition: impenetrable (no-flux) shoreline with alongshore tangential slip.
     # When a larva steps onto land, we estimate the local land-sea boundary gradient,
@@ -1753,7 +1581,9 @@ function initialize_larval_particles(
             z_surf = ascent_target_depth + rand(rng, Float64) * 5.0
             return clamp(z_surf, bed_z, -1.0)
         else # :range
-            drange = something(depth_range, (-60.0, -20.0))
+            isnothing(depth_range) && error(
+                "release_depth_mode = :range requires depth_range::Tuple{Real, Real}.")
+            drange = depth_range
             raw_z = drange[1] + rand(rng, Float64) * (drange[2] - drange[1])
             return clamp(raw_z, bed_z + 2.0, -1.0)
         end
@@ -1810,7 +1640,7 @@ function initialize_larval_particles(
     # unbuffered polygon. The sampling takes a `TethysDataset`, so a run resolves one through
     # `TethysClimateData.bathymetry_dataset` and passes it; nothing here opens a file.
     use_grid_sampling = (resolved_bathy isa TethysDataset) &&
-                        (isnothing(resolved_stratum_poly) || buffer_km > 0.0)
+                        isnothing(resolved_stratum_poly)
 
     if use_grid_sampling && isnothing(resolved_stratum_poly)
           # Access goes through Tethys: `sample_marine_cells` takes a dataset rather than a
@@ -1881,7 +1711,9 @@ function initialize_larval_particles(
             # 3. Bathymetric elevation constraint (continental shelf depth band)
             z_bed = !isnothing(bathy_fn) ? bathy_fn(cand_lon, cand_lat) : -h_min - 10.0
             h_max = Float64(max_seabed_depth)
-            if z_bed > -h_min || z_bed >= 0.0 || (isfinite(h_max) && z_bed < -h_max)
+            # A NaN seabed passes every comparison, so test finiteness explicitly.
+            if !isfinite(z_bed) || z_bed > -h_min || z_bed >= 0.0 ||
+               (isfinite(h_max) && z_bed < -h_max)
                 continue
             end
 
@@ -1970,7 +1802,9 @@ and benthic settlement suitability.
 - `settlement_max_temp::Real`: Maximum bottom temperature for suitable settlement (default 6.0 °C).
 - `settlement_stochastic::Bool`: Whether to evaluate settlement probabilistically via HSI (default true).
 - `competence_window_days::Real`: Maximum pelagic search window for competent megalopae in days (default 15.0 days).
-- `min_survival_prob::Real`: Survival probability below which particle is marked dead (default 0.01).
+- `min_survival_prob::Real`: In mean-field mortality mode (`cv_mortality == 0`), the
+  survival probability below which a larva is marked dead (default 0.01). The individual
+  Bernoulli draw used when `cv_mortality > 0` is not thresholded.
 - `enable_initial_ascent::Bool`: Whether newly released larvae perform directed vertical ascent
   from benthic release depths to the surface mixed layer (default true).
 - `ascent_speed::Real`: Upward swimming speed during ascent in \$m s^{-1}\$ (default 0.010 m/s).
@@ -2018,6 +1852,7 @@ function track_larval_cohort(
     competence_window_days::Real = 15.0,
     settlement_proximity_m::Real = 20.0,
     enable_bbl::Bool = true,
+    enable_dvm::Bool = true,
     h_bbl::Real = 10.0,
     z0::Real = 0.001,
     enable_sinking::Bool = true,
@@ -2050,13 +1885,16 @@ function track_larval_cohort(
     rng::AbstractRNG = Random.default_rng()
 )
     n_particles = length(larvae.lon)
-    n_steps = max(1, Int(floor(total_duration / dt)) + 1)
-    # A record shorter than one time step is a record with ONE step in it, and
-    # `range(0.0, t, length = 1)` is an error in Julia whenever the endpoints differ: one
-    # point cannot sit at both of them. The step is still taken, and the label is the start
-    # of the record.
-    times = n_steps == 1 ? [0.0] : collect(range(0.0, total_duration; length = n_steps))
-    dt_days = dt / 86400.0
+    dt > 0.0 || error("dt must be positive (got $(dt)).")
+    total_duration >= 0.0 || error("total_duration must be non-negative (got $(total_duration)).")
+    # Full `dt` steps, plus the remainder as a final shorter step. Labels and
+    # integration therefore agree exactly; `range(0, total, length = n)` used to
+    # stretch the last step to the remaining span while still integrating `dt`.
+    n_full = Int(floor(total_duration / dt))
+    times = Float64[s * dt for s in 0:n_full]
+    remainder = Float64(total_duration) - n_full * dt
+    remainder > 1e-9 && push!(times, Float64(total_duration))
+    n_steps = length(times)
 
     # Integration runs at `dt`; trajectory matrices are recorded every `save_stride` steps
     # (controlled by `output_interval`, always retaining t = 0 and the final integrated step).
@@ -2084,8 +1922,13 @@ function track_larval_cohort(
                     copy(larvae.alive) : fill(true, n_particles)
     current_settlement = hasproperty(larvae, :settlement_status) ?
                          copy(larvae.settlement_status) : fill(:pelagic, n_particles)
-    current_settlement_age = fill(Float64(total_duration), n_particles)
-    competence_onset_step  = fill(-1, n_particles)
+    # Age since hatching, in seconds. NaN until the larva settles: the earlier
+    # `total_duration` sentinel made an unsettled larva indistinguishable from one
+    # that settled on the last step.
+    current_settlement_age = fill(NaN, n_particles)
+    # Time of metamorphic competence (NaN until reached), so the search window is
+    # measured in real elapsed days rather than in steps of a possibly varying length.
+    competence_onset_time  = fill(NaN, n_particles)
     t_bed_filtered = zeros(Float64, n_particles)
     # Number of steps actually integrated. The loop stops early once every larva has terminated
     # (settled or dead), and the trajectory matrices are truncated to this many columns so the
@@ -2094,6 +1937,9 @@ function track_larval_cohort(
     stage_survival = fill(1.0, n_particles)
     ascent_complete = Vector{Bool}(undef, n_particles)
     ascent_duration = fill(0.0, n_particles)
+    # Time at which directed ascent began for each larva (at hatch, or at t = 0
+    # for larvae released already hatched). NaN means "not ascending".
+    ascent_start_time = fill(NaN, n_particles)
 
     # Global molt schedule: three per-stage threshold CDFs, built ONCE before the time loop.
     molt_sched = molt_schedule(degree_days_larval = degree_days_larval, cv_molt = cv_molt)
@@ -2117,17 +1963,18 @@ function track_larval_cohort(
     # that dies is recorded as `:dead`, and the stage it died in is the stage it reached.
     # The cohort transition fractions are computed from this, so that a larva that died
     # in the megalopa still counts towards the megalopa transition.
-    stage_reached = fill(:zoea1, n_particles)
-    for p in 1:n_particles
-        stage_rank(larvae.stage[p]) > 0 && (stage_reached[p] = larvae.stage[p])
-    end
+    # Keep the actual initial stage: an egg or an already-dead particle is not a Zoea I.
+    stage_reached = copy(larvae.stage)
 
     # Cohort-level molt fraction per step: the fraction of the cohort that has completed
     # each transition. It is computed from the stage each larva has REACHED, not from the
     # cohort's mean degree-days: the degree-days are accumulated per stage and reset at
     # each ecdysis, so the cohort mean is an average over different stages and says more
     # about the stage mix than about the cohort's development.
-    cohort_molt = Matrix{Float64}(undef, 3, max_out)
+    # Zero-initialized so the returned matrix is valid memory even when
+    # `enable_molting = false` (the earlier `undef` leaked arbitrary bits into
+    # the diagnostic figure and the Zarr checkpoint).
+    cohort_molt = zeros(Float64, 3, max_out)
 
     # Current-step 1D working state vectors (decoupled from output cadence `save_stride`).
     state_lon   = Float64.(copy(larvae.lon))
@@ -2147,6 +1994,7 @@ function track_larval_cohort(
     for p in 1:n_particles
         # Particles already at or above surface target have completed initial ascent
         ascent_complete[p] = !enable_initial_ascent || (state_depth[p] >= ascent_target_depth)
+        ascent_complete[p] || (ascent_start_time[p] = 0.0)
     end
 
     for p in 1:n_particles
@@ -2172,14 +2020,18 @@ function track_larval_cohort(
     traj_stage[:, 1] .= state_stage
 
     # Initialise cohort_molt column 1 explicitly.
-    if enable_molting
-        cohort_molt[:, 1] .= cohort_transition_fractions(stage_reached)
-    end
+    cohort_molt[:, 1] .= cohort_transition_fractions(stage_reached)
     n_clamped_steps = 0
     total_active_steps = 0
+    # Non-finite samples are substituted below (a single corrupt cell must not
+    # abort a long run), but the substitution is counted and reported.
+    n_nonfinite_velocity = 0
+    n_nonfinite_temperature = 0
 
     for s in 1:(n_steps - 1)
         t_current = times[s]
+        step_dt = times[s + 1] - t_current
+        step_dt_days = step_dt / 86400.0
         # Stop early once no active pelagic larvae remain (every larva is dead or settled).
         any(p -> current_alive[p] && state_stage[p] != :instar1_settled, 1:n_particles) || break
         for p in 1:n_particles
@@ -2208,6 +2060,8 @@ function track_larval_cohort(
                     days_in_stage[p] = 0.0
                     current_degree_days[p] = 0.0
                     ascent_complete[p] = !enable_initial_ascent || (state_depth[p] >= ascent_target_depth)
+                    # The ascent clock starts at hatch, not at simulation start.
+                    ascent_complete[p] || (ascent_start_time[p] = t_current)
                 end
             end
 
@@ -2218,6 +2072,8 @@ function track_larval_cohort(
 
             # Query background velocity; guard against NaN at dry/masked boundary cells
             u_raw, v_raw, w_raw = velocity_fn(cur_lon, cur_lat, cur_depth, t_current)
+            (isfinite(u_raw) && isfinite(v_raw) && isfinite(w_raw)) ||
+                (n_nonfinite_velocity += 1)
             u = isfinite(u_raw) ? Float64(u_raw) : 0.0
             v = isfinite(v_raw) ? Float64(v_raw) : 0.0
             w = isfinite(w_raw) ? Float64(w_raw) : 0.0
@@ -2229,11 +2085,13 @@ function track_larval_cohort(
             # Query temperature and seabed depth
             cur_T_raw = isnothing(temperature_fn) ? Float64(default_temperature) :
                         temperature_fn(cur_lon, cur_lat, cur_depth, t_current)
+            (isfinite(cur_T_raw)) || (n_nonfinite_temperature += 1)
             cur_T = isfinite(cur_T_raw) ? Float64(cur_T_raw) : state_temp[p]
             z_bed = isnothing(bathymetry_fn) ? Float64(default_bottom_depth) :
                     bathymetry_fn(cur_lon, cur_lat)
             cur_bed_T_raw = isnothing(temperature_fn) ? Float64(default_temperature) :
                             temperature_fn(cur_lon, cur_lat, z_bed, t_current)
+            (isfinite(cur_bed_T_raw)) || (n_nonfinite_temperature += 1)
             cur_bed_T = isfinite(cur_bed_T_raw) ? Float64(cur_bed_T_raw) : t_bed_filtered[p]
 
             # High-resolution topographic gradient for kinematic steering (∂h/∂x, ∂h/∂y)
@@ -2257,7 +2115,10 @@ function track_larval_cohort(
             end
 
             # Filter high-frequency semi-diurnal M2 tidal temperature oscillations (tau ≈ 12.42 h = 44712 s)
-            alpha_tidal = clamp(dt / 44712.0, 0.005, 1.0)
+            alpha_tidal = step_dt / 44712.0
+            (0.0 < alpha_tidal <= 1.0) || error(
+                "step_dt = $(step_dt) s is outside the M2 filter's valid range " *
+                "(0, 44712] s; the tidal temperature filter cannot be formed.")
             t_bed_filtered[p] = (1.0 - alpha_tidal) * t_bed_filtered[p] + alpha_tidal * cur_bed_T
 
             # Stage-specific baseline mortality, and the developmental over-age penalty
@@ -2285,7 +2146,9 @@ function track_larval_cohort(
                     overage_hazard       = overage
                 )
             else
-                stage_mort_factor + overage
+                # A non-pelagic larva carries only the benthic hazard; the over-age
+                # penalty is a pelagic term and is zero here by construction.
+                stage_mort_factor
             end
             # Mortality. The two modes are mutually exclusive: applying both would double-count,
             # because the mean-field decay would remove survival that the Bernoulli draw removes
@@ -2298,7 +2161,7 @@ function track_larval_cohort(
                 # individual survival. `traj_surv` holds its previous value until death, so the
                 # recorded survival is an outcome rather than an expectation.
                 individual_mort_rate = mort_rate * frailty[p]
-                p_survive = exp(-individual_mort_rate * dt_days)
+                p_survive = exp(-individual_mort_rate * step_dt_days)
                 if rand(rng) > p_survive
                     current_alive[p] = false
                     state_stage[p] = :dead
@@ -2307,7 +2170,7 @@ function track_larval_cohort(
                 end
             else
                 # Mean-field: survival reported as an expected fraction, no independent draws.
-                state_surv[p] = max(0.0, state_surv[p] * exp(-mort_rate * dt_days))
+                state_surv[p] = max(0.0, state_surv[p] * exp(-mort_rate * step_dt_days))
                 if state_surv[p] < min_survival_prob
                     current_alive[p] = false
                     state_stage[p] = :dead
@@ -2323,11 +2186,11 @@ function track_larval_cohort(
                 # 1. Per-stage Arrhenius degree-day accumulation without benthic thermal inhibition
                 #    (pelagic larvae have their survival optimum at 10-12 °C).
                 # 2. Continuous Poisson-CDF daily transition hazard
-                #    `p_trans = 1 - exp(-h0 * cdf(Poisson(req), floor(DD)) * dt_days)`.
+                #    `p_trans = 1 - exp(-h0 * cdf(Poisson(req), floor(DD)) * step_dt_days)`.
                 current_degree_days[p] += arrhenius_degree_day_increment(
-                    cur_T, dt_days; temp_base_degreedays = temp_base_degreedays
+                    cur_T, step_dt_days; temp_base_degreedays = temp_base_degreedays
                 )
-                days_in_stage[p] += dt_days
+                days_in_stage[p] += step_dt_days
                 k_st = molt_stage_index(cur_stage)
                 new_stage = cur_stage
                 if k_st > 0
@@ -2340,7 +2203,7 @@ function track_larval_cohort(
                         ready = req_dd > 0.0 ?
                                 cdf(Poisson(req_dd), floor(current_degree_days[p])) : 1.0
                         p_trans = ready > 0.0 ?
-                                  1.0 - exp(-Float64(aggregate_transition_hazard) * ready * dt_days) : 0.0
+                                  1.0 - exp(-Float64(aggregate_transition_hazard) * ready * step_dt_days) : 0.0
                         if p_trans > 0.0 && rand(rng) < p_trans
                             new_stage = k_st == 1 ? :zoea2 : k_st == 2 ? :megalopa : :instar1_settled
                         end
@@ -2352,19 +2215,20 @@ function track_larval_cohort(
                 # degree-day gate, and persists across steps until it descends within
                 # `settlement_proximity_m` of the seabed and settles, or `competence_window_days`
                 # expires.
-                is_competent = (competence_onset_step[p] >= 0) || (new_stage == :instar1_settled)
+                is_competent = !isnan(competence_onset_time[p]) ||
+                               (new_stage == :instar1_settled)
 
                 if is_competent
-                    if competence_onset_step[p] < 0
-                        competence_onset_step[p] = s
+                    if isnan(competence_onset_time[p])
+                        competence_onset_time[p] = t_current
                     end
-                    days_competent = (s - competence_onset_step[p]) * dt_days
+                    days_competent = (t_current - competence_onset_time[p]) / 86400.0
                     near_seabed = (cur_depth - z_bed) <= Float64(settlement_proximity_m)
 
                     if days_competent > competence_window_days
                         # Competence search window expired without reaching nursery habitat
                         current_settlement[p] = :settled_unsuitable
-                        current_settlement_age[p] = t_current
+                        current_settlement_age[p] = t_current - rel_times_s[p]
                         current_alive[p] = false
                         state_surv[p] = 0.0
                         state_stage[p] = :dead
@@ -2390,7 +2254,7 @@ function track_larval_cohort(
 
                         if suit.suitable
                             current_settlement[p] = :settled_successful
-                            current_settlement_age[p] = t_current
+                            current_settlement_age[p] = t_current - rel_times_s[p]
                             cur_stage = :instar1_settled
                             state_stage[p] = :instar1_settled
                             days_in_stage[p] = 0.0
@@ -2440,7 +2304,7 @@ function track_larval_cohort(
             end
 
             is_ascending = enable_initial_ascent && !ascent_complete[p]
-            is_competent_descent = (competence_onset_step[p] >= 0) && (cur_stage == :megalopa)
+            is_competent_descent = !isnan(competence_onset_time[p]) && (cur_stage == :megalopa)
 
             # Stokes drift from surface waves if wave forcing is active
             u_stk, v_stk = if !isnothing(stokes_fn)
@@ -2453,7 +2317,7 @@ function track_larval_cohort(
             # Step Lagrangian transport with BBL shear, sinking, wave Stokes drift, and diffusive drift
             new_lon, new_lat, new_depth = larval_transport_step(
                 cur_lon, cur_lat, cur_depth,
-                u, v, w, κ_h, local_kv, dt,
+                u, v, w, κ_h, local_kv, step_dt,
                 t = t_current, stage = cur_stage,
                 z_bottom = z_bed,
                 is_lat_lon = is_lat_lon,
@@ -2483,14 +2347,18 @@ function track_larval_cohort(
                 v_stokes = v_stk,
                 stokes_decay_depth = stokes_decay_depth,
                 bathymetry_gradient = bathy_grad,
+                enable_dvm = enable_dvm,
                 rng = rng
             )
 
-            # Check whether ascending larva reached the surface mixed layer
+            # Check whether ascending larva reached the surface mixed layer. The
+            # duration budget is measured from the start of THIS larva's ascent
+            # (its hatch time), not from simulation start.
             if is_ascending
-                if new_depth >= (ascent_target_depth - 0.5) || (t_current + dt) >= max_ascent_duration
+                elapsed_ascent = (t_current + step_dt) - ascent_start_time[p]
+                if new_depth >= (ascent_target_depth - 0.5) || elapsed_ascent >= max_ascent_duration
                     ascent_complete[p] = true
-                    ascent_duration[p] = t_current + dt
+                    ascent_duration[p] = elapsed_ascent
                 end
             end
 
@@ -2523,13 +2391,6 @@ function track_larval_cohort(
             state_lat[p] = new_lat
             state_depth[p] = new_depth
             state_stage[p] = cur_stage
-
-            # Mark as dead when cumulative survival probability falls below threshold
-            if state_surv[p] < min_survival_prob
-                current_alive[p] = false
-                state_stage[p] = :dead
-                state_surv[p] = 0.0
-            end
         end
 
         steps_done = s + 1
@@ -2545,9 +2406,7 @@ function track_larval_cohort(
             traj_dd[:, out_idx]    .= current_degree_days
             traj_surv[:, out_idx]  .= state_surv
             traj_stage[:, out_idx] .= state_stage
-            if enable_molting
-                cohort_molt[:, out_idx] .= cohort_transition_fractions(stage_reached)
-            end
+            cohort_molt[:, out_idx] .= cohort_transition_fractions(stage_reached)
         end
     end
 
@@ -2567,6 +2426,16 @@ function track_larval_cohort(
         @warn "track_larval_cohort: clamped horizontal speed at max_current_speed = " *
               "$(max_current_speed) m/s on $(n_clamped_steps) / $(total_active_steps) " *
               "active particle-steps ($(pct)%)."
+    end
+    if n_nonfinite_velocity > 0
+        @warn "track_larval_cohort: non-finite velocity samples were replaced by " *
+              "zero on $(n_nonfinite_velocity) particle-step(s). Check the store for " *
+              "masked or diverged cells at those positions."
+    end
+    if n_nonfinite_temperature > 0
+        @warn "track_larval_cohort: non-finite temperature samples were replaced by " *
+              "the previous value on $(n_nonfinite_temperature) sample(s). Check the " *
+              "store for masked cells at those positions."
     end
 
     return (
@@ -2599,39 +2468,6 @@ function track_larval_cohort(
 end
 
 """
-    safe_mean(collection; default::Real = 0.0) -> Float64
-
-Compute the arithmetic mean of a numerical collection safely. If the collection
-is empty or contains only NaN values, returns `default` rather than throwing an
-`ArgumentError` or runtime exception.
-
-# Mathematical Formulation
-```math
-\\bar{x} = \\begin{cases}
-\\frac{1}{N} \\sum_{i=1}^N x_i, & N > 0 \\\\
-x_{\\text{default}}, & N = 0
-\\end{cases}
-```
-
-# Inputs
-- `collection`: Iterable or array of numeric values.
-- `default::Real`: Fallback value returned when collection is empty (default 0.0).
-
-# Outputs
-- `Float64`: Mean value or default fallback.
-"""
-function safe_mean(collection; default::Real = 0.0)
-    if isempty(collection)
-        return Float64(default)
-    end
-    valid_vals = [Float64(x) for x in collection if !isnan(x)]
-    if isempty(valid_vals)
-        return Float64(default)
-    end
-    return mean(valid_vals)
-end
-
-"""
     canonicalize_trajectories(trajectories::NamedTuple) -> NamedTuple
 
 Normalize and validate a Lagrangian trajectory dataset to guarantee uniform array
@@ -2654,6 +2490,11 @@ fields required for Zarr storage, spatial analysis, and interactive visualizatio
 - `temperatures::Matrix{Float64}`: 2D water temperatures in °C `(n_particles, n_times)`.
 - `survival_probability::Matrix{Float64}`: 2D survival rates in `[0, 1]` `(n_particles, n_times)`.
 - `ids::Vector{Int}`: 1D unique particle identifiers `(n_particles,)`.
+
+Absent optional fields are marked missing rather than invented: `NaN` for numeric
+fields and `:unknown` for stage and settlement status. A consumer can therefore
+tell an absent temperature from a real 4 °C, and an absent stage from Zoea I.
+`alive` is the exception, since a `Bool` has no missing value; it defaults to `true`.
 
 # Inputs
 - `trajectories::NamedTuple`: Raw or partially constructed trajectory record.
@@ -2680,11 +2521,13 @@ function canonicalize_trajectories(trajectories::NamedTuple)
     lons = ndims(raw_lons) == 2 ? Float64.(raw_lons) : reshape(Float64.(raw_lons), n_p, 1)
     lats = ndims(raw_lats) == 2 ? Float64.(raw_lats) : reshape(Float64.(raw_lats), n_p, 1)
 
+    # Absent optional fields are marked missing (NaN / :unknown), never filled with
+    # plausible physical values that downstream code cannot distinguish from data.
     depths = if hasproperty(trajectories, :depths)
         raw_z = trajectories.depths
         ndims(raw_z) == 2 ? Float64.(raw_z) : reshape(Float64.(raw_z), n_p, n_t)
     else
-        fill(0.0, n_p, n_t)
+        fill(NaN, n_p, n_t)
     end
 
     times = if hasproperty(trajectories, :times)
@@ -2703,11 +2546,9 @@ function canonicalize_trajectories(trajectories::NamedTuple)
 
     alive = if hasproperty(trajectories, :alive)
         raw_a = trajectories.alive
-        if length(raw_a) == n_p
-            Bool.(collect(raw_a))
-        else
-            fill(true, n_p)
-        end
+        length(raw_a) == n_p || error(
+            "alive has length $(length(raw_a)), expected $(n_p) particles.")
+        Bool.(collect(raw_a))
     else
         fill(true, n_p)
     end
@@ -2717,13 +2558,13 @@ function canonicalize_trajectories(trajectories::NamedTuple)
         raw_s = trajectories.settlement_status
         [Symbol(lowercase(string(s))) for s in raw_s]
     else
-        fill(:pelagic, n_p)
+        fill(:unknown, n_p)
     end
 
     settlement_age = if hasproperty(trajectories, :settlement_age)
         Float64.(collect(trajectories.settlement_age))
     else
-        fill(times[end], n_p)
+        fill(NaN, n_p)
     end
 
     # Normalize stages to Matrix{Symbol}
@@ -2734,17 +2575,15 @@ function canonicalize_trajectories(trajectories::NamedTuple)
         elseif length(raw_st) == n_p
             repeat([Symbol(lowercase(string(s))) for s in raw_st], 1, n_t)
         else
-            fill(:zoea1, n_p, n_t)
+            error("stages has shape $(size(raw_st)), expected $((n_p, n_t)) or length $n_p.")
         end
     elseif hasproperty(trajectories, :stage)
         raw_st = trajectories.stage
-        if length(raw_st) == n_p
-            repeat([Symbol(lowercase(string(s))) for s in raw_st], 1, n_t)
-        else
-            fill(:zoea1, n_p, n_t)
-        end
+        length(raw_st) == n_p || error(
+            "stage has length $(length(raw_st)), expected $n_p.")
+        repeat([Symbol(lowercase(string(s))) for s in raw_st], 1, n_t)
     else
-        fill(:zoea1, n_p, n_t)
+        fill(:unknown, n_p, n_t)
     end
 
     # Normalize degree_days to 1D vector and 2D timeseries
@@ -2759,10 +2598,10 @@ function canonicalize_trajectories(trajectories::NamedTuple)
         elseif length(raw_dd) == n_p
             repeat(reshape(Float64.(raw_dd), n_p, 1), 1, n_t)
         else
-            fill(0.0, n_p, n_t)
+            error("degree_days has length $(length(raw_dd)), expected $n_p or $((n_p, n_t)).")
         end
     else
-        fill(0.0, n_p, n_t)
+        fill(NaN, n_p, n_t)
     end
 
     dd_vec = if hasproperty(trajectories, :degree_days) && length(trajectories.degree_days) == n_p
@@ -2779,7 +2618,7 @@ function canonicalize_trajectories(trajectories::NamedTuple)
     elseif hasproperty(trajectories, :temperature) && length(trajectories.temperature) == n_p
         repeat(reshape(Float64.(trajectories.temperature), n_p, 1), 1, n_t)
     else
-        fill(4.0, n_p, n_t)
+        fill(NaN, n_p, n_t)
     end
 
     # Normalize survival_probability to 2D matrix
@@ -2791,7 +2630,7 @@ function canonicalize_trajectories(trajectories::NamedTuple)
            length(trajectories.survival_probability) == n_p
         repeat(reshape(Float64.(trajectories.survival_probability), n_p, 1), 1, n_t)
     else
-        ones(Float64, n_p, n_t)
+        fill(NaN, n_p, n_t)
     end
 
     stage_survs = if hasproperty(trajectories, :stage_survival) &&
@@ -2827,78 +2666,14 @@ function canonicalize_trajectories(trajectories::NamedTuple)
     )
 end
 
-"""
-    canonicalize_status(trajectories::NamedTuple) -> NamedTuple
-    canonicalize_status!(trajectories::NamedTuple) -> NamedTuple
-
-Alias for `canonicalize_trajectories` providing in-place or returning normalization of
-status and stage symbols across Lagrangian trajectory records.
-"""
-canonicalize_status(trajectories::NamedTuple) = canonicalize_trajectories(trajectories)
-canonicalize_status!(trajectories::NamedTuple) = canonicalize_trajectories(trajectories)
-
-
-
 # ==========================================================================
 # Stage Thermal Physiology
 #
-# Species-level responses to ambient temperature: temperature-dependent
-# pelagic larval duration and instantaneous thermal mortality. These live with
-# the rest of the larval behaviour model because they are stage biology, not
-# climate forcing: the temperature field they respond to comes from the
-# ocean half's store, and the run's own heat budget.
+# Species-level responses to ambient temperature: instantaneous thermal
+# mortality. This lives with the rest of the larval behaviour model because it
+# is stage biology, not climate forcing: the temperature field it responds to
+# comes from the ocean half's store, and the run's own heat budget.
 # ==========================================================================
-
-"""
-    temperature_dependent_pld(
-        temperature_celsius::Real;
-        a::Real = 135.0,
-        b::Real = 0.75,
-        t_ref::Real = 1.0
-    )
-
-Calculate total Pelagic Larval Duration (PLD in days) for snow crab (*Chionoecetes opilio*)
-from egg hatch to benthic settlement as a function of ambient water temperature.
-
-# Mathematical Formulation
-Following empirical rearing models (Sainte-Marie & Sainte-Marie, 1999; Kuhn & Choi, 2011):
-```math
-\\text{PLD}(T) = a \\cdot (T + t_{\\text{ref}})^{-b}
-```
-
-# Inputs
-- `temperature_celsius::Real`: Mean ambient water temperature in °C.
-- `a::Real`: Empirical scaling constant (default 135.0).
-- `b::Real`: Empirical power coefficient (default 0.75).
-- `t_ref::Real`: Temperature offset parameter (default 1.0 °C).
-
-# Outputs
-- `Float64`: Estimated larval drift duration in days.
-
-# References
-- Kuhn, P. S., & Choi, J. S. (2011). Influence of temperature on embryo incubation
-  and larval development in snow crab (*Chionoecetes opilio*).
-  *Fisheries Research*, 107(1-3), 81-87. DOI: 10.1016/j.fishres.2010.10.011
-- Sainte-Marie, G., & Sainte-Marie, B. (1999). Growth, developmental stages, and
-  vertical distribution of snow crab larvae (*Chionoecetes opilio*).
-  *Can. J. Fish. Aquat. Sci.*, 56(11), 2181-2193. DOI: 10.1139/f99-151
-"""
-function temperature_dependent_pld(
-    temperature_celsius::Real;
-    a::Real = 135.0,
-    b::Real = 0.75,
-    t_ref::Real = 1.0,
-    t_base::Real = -1.5
-)
-    # Effective temperature relative to the developmental physiological threshold
-    # (C. opilio larvae develop in the Cold Intermediate Layer down to -1.5°C;
-    # Kuhn & Choi 2011). Preserves physiological slowing without artificial clipping at 0°C.
-    T = Float64(temperature_celsius)
-    t_effective = max(0.05, T - t_base)
-    t_norm = max(0.05, Float64(t_ref) - Float64(t_base))
-    pld_days = a * (t_effective / t_norm)^(-b)
-    return Float64(pld_days)
-end
 
 """
     larval_thermal_mortality_rate(

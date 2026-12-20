@@ -37,8 +37,20 @@ julia --project=. TethysDriftRun.jl --rerun \
   --config=default            # or --config=snowcrab
 ```
 
+The Makefile wraps the common invocations (see the header of the `Makefile`):
+
+```
+make snowcrab    # production run with configs/snowcrab.toml
+make demo        # Cape Breton demonstration with configs/default.toml
+make quick       # short unsaved snowcrab run (configuration check)
+make viz         # redraw figures and dashboard from stored results
+make test        # Julia test suite
+make gh-pages    # publish the dashboard to the gh-pages branch
+make serve       # serve the dashboard directory on localhost:8000
+```
+
 `--rerun` or `--force` runs tracking; without `--hydro-file` a store path is
-required. `--verbose` and `--viz` render figures from the stored results.
+required. `--viz` renders figures from the stored results.
 
 ## Configurations
 
@@ -48,7 +60,7 @@ Two configurations live in `configs/`. The biology schema sections (`biology`,
 | config | purpose |
 |---|---|
 | `default.toml` | Cape Breton demonstration: small cohort, generic placeholder biology, tracked through the keyless ocean `default.toml` store. |
-| `snowcrab.toml` | Snow Crab production: 500-particle annual cohort over the 547.5-day (1.5-year) `TethysFlow` span, with Arrhenius-weighted January–April hatching (50–300 m shelf depth), `TethysBio`-aligned Poisson-CDF molting, DVM, and benthic settlement filtering. |
+| `snowcrab.toml` | Snow Crab production: 1200-particle annual cohort tracked for 340 days within the 547.5-day (1.5-year) `TethysFlow` span, with Arrhenius-weighted January–April hatching (50–300 m shelf depth), `TethysBio`-aligned Poisson-CDF molting, DVM, and benthic settlement filtering. |
 
 `[storage]` controls where a run reads and writes: `output_dir` is this
 package's results directory and `ocean_model` is the realized ocean store

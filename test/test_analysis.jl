@@ -86,16 +86,16 @@ using Zarr
             "lats" => [44.5 44.6; 44.8 44.9],
             "depths" => [-10.0 -12.0; -20.0 -22.0],
             "degree_days" => [50.0 55.0; 120.0 125.0],
-            "stages" => ["zoea_1", "megalopa"],
+            "stages" => ["zoea1", "megalopa"],
             "alive" => [true, false],
-            "settlement_status" => ["active", "settled_successful"],
+            "settlement_status" => ["pelagic", "settled_successful"],
             "times" => [0.0, 3600.0],
             "ids" => [1, 2]
         )
         trajs = TethysDrift._trajectories_from_checkpoint(saved)
-        @test trajs.stages == [:zoea_1, :megalopa]
+        @test trajs.stages == [:zoea1, :megalopa]
         @test trajs.alive == Bool[true, false]
-        @test trajs.settlement_status == [:active, :settled_successful]
+        @test trajs.settlement_status == [:pelagic, :settled_successful]
     end
 
     @testset "Eulerian & larval visualization smoke tests" begin
@@ -135,23 +135,45 @@ using Zarr
             n_snapshots = 1
         )
 
-        @test TethysDrift.plot_hydrodynamic_tracers(hydro_nt; output_path = nothing) !== nothing
-        @test TethysDrift.plot_hydrodynamic_stratification(hydro_nt; output_path = nothing) !== nothing
-        @test TethysDrift.plot_hydrodynamic_diffusion(hydro_nt; output_path = nothing) !== nothing
-        @test TethysDrift.plot_bottom_temperature_map(hydro_nt; output_path = nothing) !== nothing
-        @test TethysDrift.plot_temperature_salinity_diagram(hydro_nt; output_path = nothing) !== nothing
-        @test TethysDrift.plot_hydrodynamic_hovmoller(hydro_nt; output_path = nothing) !== nothing
-        @test TethysDrift.plot_hydrodynamic_section(hydro_nt; output_path = nothing) !== nothing
-        @test TethysDrift.plot_hydrodynamic_bottom_temperature(hydro_nt; output_path = nothing) !== nothing
-        @test TethysDrift.plot_hydrodynamic_ts_diagram(hydro_nt; output_path = nothing) !== nothing
+        # Render to real files and check them: a Figure object is always
+        # non-nothing, so `!== nothing` asserted almost nothing.
+        mktempdir() do tmp
+            calls = [
+                ("tracers", p -> TethysDrift.plot_hydrodynamic_tracers(hydro_nt; output_path = p)),
+                ("stratification", p -> TethysDrift.plot_hydrodynamic_stratification(hydro_nt; output_path = p)),
+                ("diffusion", p -> TethysDrift.plot_hydrodynamic_diffusion(hydro_nt; output_path = p)),
+                ("bottom_temperature_larval", p -> TethysDrift.plot_bottom_temperature_map(hydro_nt; output_path = p)),
+                ("ts_larval", p -> TethysDrift.plot_temperature_salinity_diagram(hydro_nt; output_path = p)),
+                ("hovmoller", p -> TethysDrift.plot_hydrodynamic_hovmoller(hydro_nt; output_path = p)),
+                ("section", p -> TethysDrift.plot_hydrodynamic_section(hydro_nt; output_path = p)),
+                ("bottom_temperature", p -> TethysDrift.plot_hydrodynamic_bottom_temperature(hydro_nt; output_path = p)),
+                ("ts_diagram", p -> TethysDrift.plot_hydrodynamic_ts_diagram(hydro_nt; output_path = p))
+            ]
+            for (name, call) in calls
+                path = joinpath(tmp, name * ".png")
+                call(path)
+                @test isfile(path)
+                @test filesize(path) > 1000
+            end
+
+            # The generic dashboard consumes a real connectivity NamedTuple.
+            dash_path = joinpath(tmp, "dashboard.png")
+            TethysDrift.plot_multi_panel_dashboard(
+                hydro_nt;
+                connectivity = (matrix = [0.7 0.3; 0.2 0.8], strata_names = ["A", "B"]),
+                output_path = dash_path
+            )
+            @test isfile(dash_path)
+            @test filesize(dash_path) > 1000
+        end
 
         trajs = (
             lons = [-63.5, -63.0],
             lats = [44.5, 45.0],
             depths = [-15.0, -25.0],
-            stages = [:zoea_1, :settled_juvenile],
+            stages = [:zoea1, :instar1_settled],
             alive = [true, true],
-            settlement_status = [:active, :settled_successful],
+            settlement_status = [:pelagic, :settled_successful],
             times = [0.0, 3600.0]
         )
         strata = [
@@ -210,7 +232,7 @@ using Zarr
         @test (sum(rt_warm) / length(rt_warm)) < (sum(rt_cold) / length(rt_cold))  # Warmer benthic sites hatch earlier in Jan-Apr
         @test maximum(rt_cold) <= (547.5 - 150.0) * 86400.0 + 1.0
 
-        # CFA polygons from docs/*.dat are loaded automatically in shelf order (North -> South -> 4X)
+        # CFA polygons from data/*.dat are loaded automatically in shelf order (North -> South -> 4X)
         cfa_polys = TethysDrift.load_cfa_polygons("nonexistent_inputs_dir")
         @test length(cfa_polys) == 3
         @test [p.code for p in cfa_polys] == [:cfanorth, :cfasouth, :cfa4x]
@@ -254,6 +276,23 @@ using Zarr
         )
         @test size(res.lons, 1) == 2
         @test size(res.stages, 1) == 2
+
+        # Larval diagnostics from the tracked cohort: each must write a real figure.
+        mktempdir() do tmp
+            calls = [
+                ("molt_progression", p -> TethysDrift.plot_molt_progression(res; output_path = p)),
+                ("degree_day_growth", p -> TethysDrift.plot_degree_day_growth(res; output_path = p)),
+                ("survival_curves", p -> TethysDrift.plot_survival_curves(res; output_path = p)),
+                ("run_comparison", p -> TethysDrift.compare_run_dispersal(
+                    Dict(:run => res); output_path = p))
+            ]
+            for (name, call) in calls
+                path = joinpath(tmp, name * ".png")
+                call(path)
+                @test isfile(path)
+                @test filesize(path) > 1000
+            end
+        end
 
         # Storage round-trip (open_storage, save_simulation_run!, list_simulation_runs, load)
         mktempdir() do tmp

@@ -41,6 +41,10 @@ const AVAILABLE_SEGMENTS = Dict{Symbol, @NamedTuple{file::String, desc::String}}
     :analysis => (
         file = "test_analysis.jl",
         desc = "Analysis, Single-Layer Store, Checkpoint & Visualization"
+    ),
+    :regressions => (
+        file = "test_regressions.jl",
+        desc = "Regression Tests for Corrected Behaviour"
     )
 )
 
@@ -65,7 +69,10 @@ function parse_requested_segments(args::Vector{String})::Vector{Symbol}
         end
     end
 
-    return isempty(selected) ? sort!(collect(keys(AVAILABLE_SEGMENTS))) : unique(selected)
+    isempty(selected) && error(
+        "No recognized test segment was requested. Available segments: " *
+        join(sort(string.(collect(keys(AVAILABLE_SEGMENTS)))), ", "))
+    return unique(selected)
 end
 
 requested_segments = parse_requested_segments(ARGS)

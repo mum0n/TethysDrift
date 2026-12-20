@@ -2,9 +2,35 @@ using Test
 using TethysDrift
 const TethysDrift = TethysDrift
 using Tethys
+using Zarr
 
 const FIXTURE = normpath(joinpath(@__DIR__, "fixtures", "hydrodynamics.zarr",
                                   "hydrodynamics.zarr"))
+
+# The fixture directory is gitignored, so a fresh clone has no store to read.
+# Build a small one in place rather than skipping the only tests of the reader.
+if !isdir(FIXTURE)
+    mkpath(FIXTURE)
+    root = Zarr.zgroup(FIXTURE)
+    _zput(g, name, arr) = begin
+        za = Zarr.zcreate(eltype(arr), g, name, size(arr)...)
+        za[:] = arr
+        za
+    end
+    lons = [-64.0, -63.0, -62.0, -61.0, -60.0]
+    lats = [44.0, 44.5, 45.0, 45.5]
+    depths = [-100.0, -10.0]
+    times = [0.0, 10800.0, 21600.0]
+    nx, ny, nz, nt = length(lons), length(lats), length(depths), length(times)
+    _zput(root, "lon", lons)
+    _zput(root, "lat", lats)
+    _zput(root, "z", depths)
+    _zput(root, "time", times)
+    _zput(root, "u", fill(0.1, nx, ny, nz, nt))
+    _zput(root, "v", fill(-0.05, nx, ny, nz, nt))
+    _zput(root, "w", zeros(nx, ny, nz, nt))
+    _zput(root, "T", fill(12.0, nx, ny, nz, nt))
+end
 
 @testset "Store Reader" begin
     @test isdir(FIXTURE)

@@ -43,8 +43,8 @@ guess here reads a different simulation than the one asked for.
 function _store_path(location::AbstractString)
     p = abspath(location)
     isdir(p) && return p
-    endswith(p, ".zarr") && isdir(p) && return p
-    error("No hydrodynamic store at $(p). Expected a directory, or a `.zarr` store. This is " *
+    error("No hydrodynamic store at $(p). Expected the store directory (for example a " *
+          "`.zarr` store). This is " *
           "the location the run was handed, and a missing store cannot be substituted.")
 end
 
@@ -64,6 +64,18 @@ function _read_times(store::AbstractString)
         "unknown. A field with no time is not a simulation output.")
     out = collect(Float64, ds.coords[:time].data)
     isempty(out) && error("The store at $(store) records no times.")
+    # A store whose callback never wrote an interval keeps the template values
+    # 1, 2, ..., nt, which are monotonic and would otherwise look like a run.
+    if length(out) > 1 && all(out[i] == Float64(i) for i in eachindex(out))
+        error("The store at $(store) has an unwritten time axis (template indices " *
+              "1..$(length(out))); no interval has been written.")
+    end
+    # Unwritten template slots and reset entries are not simulation times, and a
+    # binary search over a non-monotonic axis silently brackets the wrong slices.
+    (length(out) <= 1 || all(diff(out) .> 0)) || error(
+        "The store at $(store) has a non-increasing time axis " *
+        "($(out[1]) .. $(out[end]) s). Unwritten template slots or reset entries " *
+        "are not simulation times.")
     return out
 end
 
@@ -146,7 +158,7 @@ function open_hydrodynamics(location::AbstractString; fields = nothing)
     isempty(unknown) || error(
         "The store at $(store) does not carry $(unknown). It carries $(available).")
 
-    return HydrodynamicStore(store, available, times, axes, ds)
+    return HydrodynamicStore(store, wanted, times, axes, ds)
 end
 
 """
@@ -201,7 +213,7 @@ This replaces `create_flow_interpolator_from_jld2`. The difference is where the 
 they are read from the store rather than re-derived from a sidecar, so a reader cannot disagree
 with the run about where its cells are.
 
-Bilinear in space and linear in time, with the nearest edge value outside the domain. A track
+Trilinear in space and linear in time, with the nearest edge value outside the domain. A track
 that wanders past the boundary still returns a real velocity rather than failing, which is
 what `track_larval_cohort` expects of a flow field.
 """
@@ -224,22 +236,22 @@ function create_flow_interpolator(location::AbstractString;
         data[name] = [variable(store, name, m) for m in 1:nt]
     end
 
-    # The trilinear weights are the same for every field, so they are computed once per call
-    # rather than once per field per step.
-    _bracket(vals, v) = begin
-        n = length(vals)
-        n <= 1 && return (1, 1, 0.0)
-        i = clamp(something(findfirst(x -> x > v, vals), n), 2, n)
-        denom = vals[i] - vals[i - 1]
-        s = denom == 0.0 ? 0.0 : clamp((v - vals[i - 1]) / denom, 0.0, 1.0)
-        return (i - 1, i, s)
+    # A non-monotonic axis would make the bracketing search return a plausible but
+    # wrong pair of cells. Check once, and carry the orientation into the search.
+    axis_asc = map(v -> length(v) <= 1 || v[end] >= v[1], (lon, lat, z, t))
+    for (axis_name, vals) in zip(("lon", "lat", "depth", "time"), (lon, lat, z, t))
+        (issorted(vals) || issorted(vals; rev = true)) || error(
+            "The store's $(axis_name) axis is not monotonic; interpolation would " *
+            "silently bracket the wrong cells.")
     end
 
+    names = Tuple(Symbol.(fields))
+
     return function flow_interpolator(lon_q::Real, lat_q::Real, z_q::Real, t_q::Real)
-        i0, i1, sx = _bracket(lon, Float64(lon_q))
-        j0, j1, sy = _bracket(lat, Float64(lat_q))
-        k0, k1, sz = _bracket(z, Float64(z_q))
-        m0, m1, θ = _bracket(t, Float64(t_q))
+        i0, i1, sx = _bracket_axis(lon, Float64(lon_q), axis_asc[1])
+        j0, j1, sy = _bracket_axis(lat, Float64(lat_q), axis_asc[2])
+        k0, k1, sz = _bracket_axis(z, Float64(z_q), axis_asc[3])
+        m0, m1, θ = _bracket_axis(t, Float64(t_q), axis_asc[4])
 
         function sample(name)
             arr = data[name]
@@ -259,7 +271,10 @@ function create_flow_interpolator(location::AbstractString;
             return a
         end
 
-        return (u = sample("u"), v = sample("v"), w = sample("w"), T = sample("T"))
+        # Return exactly the fields this interpolator was opened with, rather than
+        # the hard-coded four (a subset request used to throw a KeyError here).
+        vals = ntuple(k -> sample(String(names[k])), length(names))
+        return NamedTuple{names}(vals)
     end
 end
 
@@ -277,19 +292,26 @@ Parse `bottom_height` from `.zattrs`, handling both 2D nested JSON arrays and
 1D flattened column-major vectors paired with `bottom_height_shape`.
 """
 function _parse_bottom_height(attrs, nx::Int, ny::Int)::Matrix{Float64}
+    # Flatten nested or flat JSON arrays into one column-major vector, then apply
+    # the declared shape. The old fallback returned a 1 x N matrix for a bad
+    # length, which callers silently treated as "no bathymetry".
     raw = attrs["bottom_height"]
-    if !isempty(raw) && first(raw) isa AbstractVector
-        return Float64.(reduce(hcat, raw))
-    end
-    vec_bh = Float64.(collect(raw))
-    if haskey(attrs, "bottom_height_shape") && length(attrs["bottom_height_shape"]) == 2
-        shp = (Int(attrs["bottom_height_shape"][1]), Int(attrs["bottom_height_shape"][2]))
-        if length(vec_bh) == prod(shp)
-            return reshape(vec_bh, shp)
+    vals = Float64[]
+    for entry in raw
+        if entry isa AbstractVector
+            append!(vals, Float64.(entry))
+        else
+            push!(vals, Float64(entry))
         end
     end
-    length(vec_bh) == nx * ny && return reshape(vec_bh, nx, ny)
-    return reshape(vec_bh, 1, :)
+    shp = if haskey(attrs, "bottom_height_shape") && length(attrs["bottom_height_shape"]) == 2
+        (Int(attrs["bottom_height_shape"][1]), Int(attrs["bottom_height_shape"][2]))
+    else
+        (nx, ny)
+    end
+    length(vals) == prod(shp) || error(
+        "bottom_height carries $(length(vals)) values, but its declared shape is $(shp).")
+    return reshape(vals, shp)
 end
 
 """
@@ -330,10 +352,17 @@ function extract_hydrodynamic_dataset(location::AbstractString;
 
     n_t = length(store.times)
 
-    # Resolve time_index from time_seconds if provided
+    # Resolve time_index from time_seconds if provided. A request outside the
+    # store (or in a wide gap) must not silently return the nearest endpoint.
     if !isnothing(time_seconds)
         times = Float64.(store.times)
-        time_index = argmin(abs.(times .- Float64(time_seconds)))
+        t_req = Float64(time_seconds)
+        time_index = argmin(abs.(times .- t_req))
+        tol = length(times) > 1 ? 0.5 * median(diff(times)) : 0.0
+        abs(times[time_index] - t_req) <= tol || error(
+            "Requested time $(t_req) s is not covered by the store " *
+            "($(times[1]) .. $(times[end]) s); the nearest snapshot is " *
+            "$(times[time_index]) s.")
     elseif isnothing(time_index)
         time_index = 1
     end
@@ -351,21 +380,23 @@ function extract_hydrodynamic_dataset(location::AbstractString;
     w = variable(store, "w", time_index)
     T = variable(store, "T", time_index)
 
-    # Salinity may or may not be in the store; default to reference 35 PSU if absent
+    # Salinity may or may not be in the store. An absent field is reported as NaN,
+    # never as a plausible constant that a T-S diagram or tracer panel would plot
+    # as if it had been measured.
     available = Set(store.variables)
     S = if "S" in available || "salinity" in available
         name = "S" in available ? "S" : "salinity"
         variable(store, name, time_index)
     else
-        fill(35.0, size(T))
+        @warn "The store at $(store.location) carries no salinity; salinity is NaN." maxlog = 1
+        fill(NaN, size(T))
     end
 
     speed = sqrt.(u.^2 .+ v.^2)
 
-    # Vertical eddy diffusivity κ_v — the store carries u, v, w, T only; diffusivity is a
-    # derived closure field. Use a background value consistent with the model's closure
-    # (1e-4 m²/s is typical shelf-ocean background mixing).
-    diffusion = fill(1.0e-4, size(T))
+    # Vertical eddy diffusivity κ_v is not archived by the ocean half; it is not
+    # invented here. Consumers that need it must skip NaN.
+    diffusion = fill(NaN, size(T))
 
     # Buoyancy frequency squared N² from vertical temperature gradient (linear EOS):
     #   N² = -g/ρ₀ * ∂ρ/∂z = g * α * ∂T/∂z   (thermal expansion only)
@@ -409,9 +440,13 @@ function extract_hydrodynamic_dataset(location::AbstractString;
         end
     end
     if isnothing(bathy)
-        bathy = fill(-100.0, length(lons), length(lats))
+        @warn "No bathymetry is available in $(store.location); the seabed is NaN." maxlog = 1
+        bathy = fill(NaN, length(lons), length(lats))
     end
 
+    # `depth_index` is consumed directly by the dashboard, so it must name the
+    # surface level (the largest depth, since the axis ascends from the seabed).
+    k_surf = argmax(depths)
     return (
         lons = lons,
         lats = lats,
@@ -427,7 +462,7 @@ function extract_hydrodynamic_dataset(location::AbstractString;
         bathymetry = bathy,
         elevation = bathy,   # alias for interactive HTML which reads .elevation
         time_seconds = t_sec,
-        depth_index = 1,
-        depth_m = Float64(depths[1]),
+        depth_index = k_surf,
+        depth_m = Float64(depths[k_surf]),
     )
 end

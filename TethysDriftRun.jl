@@ -92,10 +92,10 @@ function display_help(io::IO = stdout)
       --save-config[=D]    Write the fully-resolved configuration, then exit.
 
     Two configurations:
-      default       Cape Breton  demonstration -- small cohort, generic placeholder
+      default       Cape Breton demonstration -- small cohort, generic placeholder
                     biology; run against the keyless ocean default.toml store.
-      snowcrab      Snow Crab production -- 500-particle cohort over the 60-day pelagic
-                    larval duration with snow-crab biology, run against the ocean
+      snowcrab      Snow Crab production -- 1200-particle cohort over a 340-day
+                    tracking horizon with snow-crab biology, run against the ocean
                     scotian_shelf.toml store (TethysFlow/configs/scotian_shelf.toml).
 
     There are no per-run override flags. A particle count or a duration belongs in the TOML so

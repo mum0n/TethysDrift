@@ -25,8 +25,13 @@ function _finite_colorrange(A; fallback::Tuple{Float64, Float64} = (0.0, 1.0))
     return lo == hi ? (lo - 0.5, hi + 0.5) : (lo, hi)
 end
 
-@inline _surface_depth_index(depths::AbstractVector, depth_level::Union{Nothing, Int}) =
-    isnothing(depth_level) ? argmax(depths) : clamp(depth_level, 1, length(depths))
+@inline function _surface_depth_index(depths::AbstractVector,
+                                      depth_level::Union{Nothing, Int})
+    isnothing(depth_level) && return argmax(depths)
+    (1 <= depth_level <= length(depths)) || error(
+        "depth_level = $(depth_level) is outside the store's 1:$(length(depths)) levels.")
+    return depth_level
+end
 
 """
     _lonlat_to_shelf_km(lon, lat, lon0, lat0, rot_deg) -> Tuple{Float64, Float64}
@@ -399,7 +404,7 @@ function plot_hydrodynamic_tracers(
     fig = Figure(size = (1200, 480), fontsize = 12)
 
     ax1 = Axis(fig[1, 1],
-        title = "Surface Temperature (°C)",
+        title = "Temperature at $(round(depth_m, digits = 1)) m (°C)",
         xlabel = mp.xlabel,
         ylabel = mp.ylabel,
         aspect = DataAspect()
@@ -416,7 +421,7 @@ function plot_hydrodynamic_tracers(
     Colorbar(fig[1, 2], hm1, label = "°C")
 
     ax2 = Axis(fig[1, 3],
-        title = "Surface Salinity (PSU)",
+        title = "Salinity at $(round(depth_m, digits = 1)) m (PSU)",
         xlabel = mp.xlabel,
         ylabel = mp.ylabel,
         aspect = DataAspect()
@@ -426,7 +431,7 @@ function plot_hydrodynamic_tracers(
                    nan_color = :transparent)
     _overlay_coastline!(ax2, coastline; shelf_frame = mp.shelf_frame)
     if isnothing(mp.shelf_frame)
-        _focus_wet_limits!(ax2, mp.xs, mp.ys, T_p)
+        _focus_wet_limits!(ax2, mp.xs, mp.ys, S_p)
     else
         xlims!(ax2, mp.xs[1], mp.xs[end]); ylims!(ax2, mp.ys[1], mp.ys[end])
     end
@@ -524,7 +529,10 @@ function plot_hydrodynamic_diffusion(
     t_hr = hydro.time_seconds / 3600.0
 
     κ_k = Float64.(hydro.diffusion[:, :, k])
-    κ_log = log10.(clamp.(κ_k, 1e-8, 1e-2))
+    # A log scale is undefined for non-positive values; they are dropped rather than
+    # silently clipped to an arbitrary floor.
+    κ_k[κ_k .<= 0.0] .= NaN
+    κ_log = log10.(κ_k)
     mp = _prepare_map_fields(lons, lats, hydro.u[:, :, k], κ_log; rotation_deg = rotation_deg)
     κ_p = mp.fields[1]
 
@@ -558,12 +566,16 @@ end
     plot_hydrodynamic_section(
         hydro::NamedTuple;
         variable::Symbol = :temperature,
-        coordinate::Real = 44.0,
-        section_type::Symbol = :lat,
+        section_type::Symbol = :cross_shelf,
+        transect_endpoints = nothing,
         output_path::Union{Nothing, AbstractString} = "outputs/hydrodynamic_section.png"
     ) -> Figure
 
-Plot a vertical cross-section of temperature or salinity along a latitude or longitude line.
+Plot a vertical cross-section of temperature or salinity. `section_type` is
+`:cross_shelf` (default) or `:along_shelf`; any other value falls back to a
+latitude/longitude section at `coordinate`. `transect_endpoints`, when given,
+overrides both with an explicit `((lon_a, lat_a), (lon_b, lat_b))` pair.
+`variable` must be `:temperature` or `:salinity`.
 """
 function plot_hydrodynamic_section(
     hydro::NamedTuple;
@@ -579,8 +591,13 @@ function plot_hydrodynamic_section(
     depths = Float64.(collect(hydro.depths))
     nz = length(depths)
 
-    field = variable === :temperature ? hydro.temperature : hydro.salinity
-    var_label = variable === :temperature ? "Temperature" : "Salinity"
+    field, var_label = if variable === :temperature
+        (hydro.temperature, "Temperature")
+    elseif variable === :salinity
+        (hydro.salinity, "Salinity")
+    else
+        error("Unsupported section variable: $(variable). Use :temperature or :salinity.")
+    end
     bathy = hydro.bathymetry
 
     if section_type === :cross_shelf || section_type === :along_shelf || !isnothing(transect_endpoints)

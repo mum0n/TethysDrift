@@ -1,0 +1,8 @@
+# Viable-habitat inter-CFA transition probabilities P_ij (Section 3.3).
+# Releases with HSI > 0: n = 695, 397 surviving trajectories, 2020-01-01 start.
+# Rows are source strata and columns are destination strata; each row sums to one.
+source,CFA North,CFA South,CFA 4X,Outside / Offshore
+CFA North,0.210526,0.473684,0.052632,0.263158
+CFA South,0.068627,0.558824,0.078431,0.294118
+CFA 4X,0.000000,0.000000,1.000000,0.000000
+Outside / Offshore,0.107807,0.197026,0.000000,0.695167

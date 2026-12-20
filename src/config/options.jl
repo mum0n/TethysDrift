@@ -164,13 +164,6 @@ struct HydrodynamicOptions
     vertical_depths          :: Vector{Float64}
     atmospheric_source :: Symbol
     ocean_boundary_source :: Symbol
-    # The larger region the open-boundary data is cut from. These are separate from
-    # `domain_lon`/`domain_lat` because the boundary needs the water just *outside* the study
-    # area; a subset cut to the study domain would put the interpolation's edge exactly on the
-    # sponge. They are fields rather than re-read from the raw config dict because a value
-    # fetched by key from somewhere downstream is a value nothing checks.
-    embedding_lon :: Tuple{Float64, Float64}
-    embedding_lat :: Tuple{Float64, Float64}
     # Where each piece of the model's outside world comes from.
     #
     # The model is a window cut out of the ocean, so three of its edges are not real coastline
@@ -250,6 +243,8 @@ struct HydrodynamicOptions
     anim_depth               :: Float64
     anim_overlay_particles   :: Bool
     anim_output_path         :: String
+    # Figure and dashboard title. Empty means the plotting functions' own default.
+    title                    :: String
     # Lateral boundary relaxation parameters (Price & Aumont 2011)
     boundary_method          :: Symbol   # :relaxation | :none
     sponge_layer_width       :: Float64  # sponge buffer width (degrees)
@@ -263,7 +258,6 @@ struct HydrodynamicOptions
     cv_molt                  :: Float64  # coefficient of variation for molt thresholds (default 0.25)
     cv_mortality             :: Float64  # coefficient of variation for mortality (default 0.25)
     cv_settlement            :: Float64  # coefficient of variation for settlement HSI (default 0.25)
-    mask_bay_of_fundy        :: Bool     # whether Bay of Fundy shallows are masked to land
 end
 
 function HydrodynamicOptions(;
@@ -353,9 +347,7 @@ function HydrodynamicOptions(;
     vertical_depths          :: AbstractVector{<:Real} = Float64[],
     atmospheric_source       :: Symbol = :era5,
     ocean_boundary_source    :: Symbol = :glorys12v1,
-    embedding_lon            :: Tuple{Float64, Float64} = (-71.0, -53.0),
-    embedding_lat            :: Tuple{Float64, Float64} = (40.0, 48.5),
-    hydrography_source       :: Symbol = :synthetic,
+    hydrography_source       :: Symbol = :woa23,
     hydrography_month        :: Int     = 0,
     obc_type                 :: Symbol = :flather_chapman,
     animate_hydro            :: Bool = false,
@@ -365,6 +357,7 @@ function HydrodynamicOptions(;
     anim_depth               :: Real = -2.5,
     anim_overlay_particles   :: Bool = false,
     anim_output_path         :: AbstractString = "",
+    title                    :: AbstractString = "",
     boundary_method          :: Symbol = :relaxation,
     sponge_layer_width       :: Real = 0.35,
     sponge_timescale         :: Real = 3600.0,
@@ -374,8 +367,7 @@ function HydrodynamicOptions(;
     settlement_stochastic    :: Bool = true,
     cv_molt                  :: Real = 0.25,
     cv_mortality             :: Real = 0.25,
-    cv_settlement            :: Real = 0.25,
-    mask_bay_of_fundy        :: Bool = false
+    cv_settlement            :: Real = 0.25
 )
     resolved_cp_prefix = if !isempty(strip(checkpoint_prefix)) && checkpoint_prefix != "checkpoint"
         String(checkpoint_prefix)
@@ -383,12 +375,6 @@ function HydrodynamicOptions(;
         cfg_name = resolve_config_name(config_file)
         "checkpoint_$(cfg_name)"
     end
-
-    # The open-boundary embedding region arrives as the `embedding_lon`/`embedding_lat`
-    # keywords rather than being re-derived from a config dict here: this constructor takes
-    # individual keywords and has no parsed `cfg` to read. `configuration_to_options`, which
-    # does have the parsed TOML, is what supplies them -- so the value has exactly one path
-    # from the file into the struct.
 
     return HydrodynamicOptions(
         (Float64(domain_lon[1]), Float64(domain_lon[2])),
@@ -476,8 +462,6 @@ function HydrodynamicOptions(;
         Float64[Float64(d) for d in vertical_depths],
         atmospheric_source,
         ocean_boundary_source,
-        embedding_lon,
-        embedding_lat,
         hydrography_source,
         hydrography_month,
         obc_type,
@@ -488,6 +472,7 @@ function HydrodynamicOptions(;
         Float64(anim_depth),
         anim_overlay_particles,
         String(anim_output_path),
+        String(title),
         boundary_method,
         Float64(sponge_layer_width),
         Float64(sponge_timescale),
@@ -497,8 +482,7 @@ function HydrodynamicOptions(;
         settlement_stochastic,
         Float64(cv_molt),
         Float64(cv_mortality),
-        Float64(cv_settlement),
-        mask_bay_of_fundy
+        Float64(cv_settlement)
     )
 end
 

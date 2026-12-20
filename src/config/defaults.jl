@@ -57,54 +57,6 @@ run depends on: [storage], [domain], and [biology] for larval parameters.
 """
 
 """
-    study_domain_ranges(cfg) -> NamedTuple
-
-Geographic bounds of the *study domain* — the computational/analysis grid — read from a
-parsed configuration.
-
-Authoritative source is the TOML `[domain]` section (`lon_min`, `lon_max`, `lat_min`,
-`lat_max`). No domain is compiled into the package: the configuration file is the single
-source of truth, so a run against a different shelf only requires editing TOML.
-
-# Inputs
-- `cfg`: Parsed configuration `AbstractDict` (e.g. from [`load_configuration`](@ref)).
-
-# Outputs
-- `NamedTuple`: `(lon = (lon_min, lon_max), lat = (lat_min, lat_max))`, in degrees.
-"""
-function study_domain_ranges(cfg)::NamedTuple
-    d = get(cfg, "domain", Dict{String, Any}())
-    return (
-        lon = (Float64(get(d, "lon_min", -68.0)), Float64(get(d, "lon_max", -57.0))),
-        lat = (Float64(get(d, "lat_min", 42.0)), Float64(get(d, "lat_max", 47.5)))
-    )
-end
-
-"""
-    embedding_domain_ranges(cfg) -> NamedTuple
-
-Geographic bounds of the *embedding domain* — the larger region from which open boundary
-and atmospheric forcing data are extracted — read from a parsed configuration.
-
-Authoritative source is the TOML `[boundaries]` section (`embedding_lon_min`,
-`embedding_lon_max`, `embedding_lat_min`, `embedding_lat_max`). The study domain nests
-inside this region.
-
-# Inputs
-- `cfg`: Parsed configuration `AbstractDict`.
-
-# Outputs
-- `NamedTuple`: `(lon = (lon_min, lon_max), lat = (lat_min, lat_max))`, in degrees.
-"""
-function embedding_domain_ranges(cfg)::NamedTuple
-    b = get(cfg, "boundaries", Dict{String, Any}())
-    return (
-        lon = (Float64(get(b, "embedding_lon_min", -71.0)), Float64(get(b, "embedding_lon_max", -53.0))),
-        lat = (Float64(get(b, "embedding_lat_min", 40.0)), Float64(get(b, "embedding_lat_max", 48.5)))
-    )
-end
-
-"""
     resolve_config_name(config_file::AbstractString = "") -> String
 
 Extract the base configuration name from a config file path, or return
@@ -165,7 +117,7 @@ function get_default_configuration()::Dict{String, Any}
             "ocean_boundary_source" => "glorys12v1",
             "obc_type" => "flather_chapman",
             "sponge_layer_width" => 0.35,
-            "sponge_timescale" => 3600.0,
+            "sponge_timescale_seconds" => 3600.0,
             "u_inflow" => -0.15,
             "v_inflow" => 0.05
         ),
@@ -182,7 +134,7 @@ function get_default_configuration()::Dict{String, Any}
             "divergence_velocity_limit" => 20.0,
             "coriolis_latitude" => 44.5,
             "surface_heat_flux" => 50.0,
-            "max_flow_snapshots" => 0,
+            "max_flow_snapshots" => 400,
             "allow_analytical_fallback" => false,
             "turbulence_closure" => "nemotke",
             "enable_sea_ice" => true,

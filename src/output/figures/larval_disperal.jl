@@ -368,20 +368,26 @@ function compare_run_dispersal(
             )
         end
 
-        mean_lon_end = sum(traj.lons[:, end]) / n_p
-        mean_lat_end = sum(traj.lats[:, end]) / n_p
-
-        scatter!(
-            ax,
-            [mean_lon_end],
-            [mean_lat_end],
-            color = :gold,
-            strokecolor = :black,
-            strokewidth = 1.5,
-            marker = :star5,
-            markersize = 16,
-            label = "Centroid"
-        )
+        # Centroid of the tracks actually drawn, over finite endpoints only.
+        n_draw = min(n_p, 50)
+        end_lon = [traj.lons[p, end] for p in 1:n_draw]
+        end_lat = [traj.lats[p, end] for p in 1:n_draw]
+        valid = isfinite.(end_lon) .& isfinite.(end_lat)
+        if any(valid)
+            mean_lon_end = sum(end_lon[valid]) / count(valid)
+            mean_lat_end = sum(end_lat[valid]) / count(valid)
+            scatter!(
+                ax,
+                [mean_lon_end],
+                [mean_lat_end],
+                color = :gold,
+                strokecolor = :black,
+                strokewidth = 1.5,
+                marker = :star5,
+                markersize = 16,
+                label = "Centroid"
+            )
+        end
     end
 
     if !isnothing(output_path)
@@ -401,13 +407,15 @@ end
         output_path::Union{Nothing, AbstractString} = "outputs/settlement_density.png"
     )
 
-Compute and plot a 2D histogram heatmap of final particle positions representing
-larval settlement and nursery retention hotspots.
+Compute and plot a 2D histogram heatmap of the terminal positions of
+successfully settled larvae, i.e. nursery settlement and retention hotspots.
+Unsettled larvae (dead, off-domain, or still pelagic) are excluded; their
+terminal positions are not settlement.
 
 # Inputs
 - `trajectories::NamedTuple`: Output from `track_larval_cohort`.
-- `lon_bins`: Grid longitude bin edges.
-- `lat_bins`: Grid latitude bin edges.
+- `lon_bins`, `lat_bins`: Grid bin edges. These should cover the run domain;
+  settled positions outside them are counted and reported with a warning.
 - `title::AbstractString`: Figure title.
 - `output_path::Union{Nothing, AbstractString}`: Path to save figure.
 
@@ -426,19 +434,33 @@ function plot_larval_dispersal_density(
     end_lons = trajectories.lons[:, end]
     end_lats = trajectories.lats[:, end]
     n_p = length(end_lons)
+    statuses = hasproperty(trajectories, :settlement_status) ? trajectories.settlement_status : nothing
 
     nx = length(lon_bins) - 1
     ny = length(lat_bins) - 1
     density = zeros(Float64, nx, ny)
+    n_unsettled = 0
+    n_outside = 0
 
     for p in 1:n_p
+        if !isnothing(statuses) && statuses[p] != :settled_successful
+            n_unsettled += 1
+            continue
+        end
         x = end_lons[p]
         y = end_lats[p]
         if lon_bins[1] <= x <= lon_bins[end] && lat_bins[1] <= y <= lat_bins[end]
             i = clamp(searchsortedlast(lon_bins, x), 1, nx)
             j = clamp(searchsortedlast(lat_bins, y), 1, ny)
             density[i, j] += 1.0
+        else
+            n_outside += 1
         end
+    end
+    if n_outside > 0
+        @warn "plot_larval_dispersal_density: $(n_outside) of $(n_p - n_unsettled) " *
+              "settled terminal positions fall outside the binning window; pass " *
+              "lon_bins/lat_bins covering the run domain."
     end
 
     density ./= max(1.0, sum(density))
@@ -812,7 +834,8 @@ Map of near-bed temperature across the domain.
 
 # Inputs
 - `hydrodynamics`: Extracted hydrodynamic `NamedTuple` or Zarr store path.
-- `depth`: Optional target depth (m); defaults to the deepest resolved level.
+- `depth`: Optional target depth (m); when omitted, the deepest wet level is
+  selected per column.
 - `domain_lon`, `domain_lat`: Longitude and latitude bounds.
 - `title`: Optional figure title.
 - `output_path`: PNG path, or `nothing`.
@@ -828,7 +851,7 @@ function plot_bottom_temperature_map(
     coastline = nothing,
     rotation_deg::Real = 0.0,
     title::Union{Nothing, AbstractString} = nothing,
-    output_path::Union{Nothing, AbstractString} = "outputs/bottom_temperature_map.png"
+    output_path::Union{Nothing, AbstractString} = "outputs/bottom_temperature_map_larval.png"
 )
     f = extract_hydrodynamic_dataset(
         hydrodynamics;
@@ -836,10 +859,24 @@ function plot_bottom_temperature_map(
         domain_lat = domain_lat
     )
     zs = collect(Float64, f.depths)
-    k = isnothing(depth) ? argmin(zs) : argmin(abs.(zs .- Float64(depth)))
-    Tbot = Float64.(f.temperature[:, :, k])
-    if hasproperty(f, :bathymetry) && !isnothing(f.bathymetry)
-        mask_bathy!(Tbot, f.bathymetry, k)
+    T = Float64.(f.temperature)
+    # The deepest WET level differs by column, so a single global index would
+    # sample open water where the seabed is shallow.
+    Tbot = fill(NaN, size(T, 1), size(T, 2))
+    if !isnothing(depth)
+        k = argmin(abs.(zs .- Float64(depth)))
+        Tbot .= T[:, :, k]
+    else
+        for i in axes(T, 1), j in axes(T, 2)
+            best = 0
+            for k in eachindex(zs)
+                isfinite(T[i, j, k]) || continue
+                if best == 0 || zs[k] < zs[best]
+                    best = k
+                end
+            end
+            best == 0 || (Tbot[i, j] = T[i, j, best])
+        end
     end
     mp = _prepare_map_fields(f.lons, f.lats, Tbot, Tbot; rotation_deg = rotation_deg)
     Tbot_p = mp.fields[1]
@@ -849,7 +886,8 @@ function plot_bottom_temperature_map(
         fig[1, 1],
         title = something(
             title,
-            "Near-Bed Temperature (deepest resolved level, $(zs[k]) m)"
+            isnothing(depth) ? "Near-Bed Temperature (deepest wet level per column)" :
+                               "Temperature at $(zs[argmin(abs.(zs .- Float64(depth)))]) m"
         ),
         xlabel = mp.xlabel,
         ylabel = mp.ylabel,
@@ -891,7 +929,7 @@ function plot_temperature_salinity_diagram(
     domain_lon::Tuple{<:Real, <:Real} = (-71.0, -53.0),
     domain_lat::Tuple{<:Real, <:Real} = (40.0, 48.5),
     title::Union{Nothing, AbstractString} = nothing,
-    output_path::Union{Nothing, AbstractString} = "outputs/ts_diagram.png"
+    output_path::Union{Nothing, AbstractString} = "outputs/ts_diagram_larval.png"
 )
     f = extract_hydrodynamic_dataset(
         hydrodynamics;

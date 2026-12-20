@@ -88,14 +88,14 @@ function plot_multi_panel_dashboard(
     lats = hydro.lats
     depths = hydro.depths
     bathy = hydro.bathymetry
-    k_surf = 1  # surface layer
+    k_surf = argmax(depths)  # depth ascends from the seabed, so the surface is the maximum
 
     t_hr = round(hydro.time_seconds / 3600.0, digits = 1)
     fig_title = isnothing(title) ?
         "Multi-Panel Hydrodynamic & Lagrangian Dashboard [t = $(t_hr) h]" : title
 
-    fig = Figure(size = (1800, 1400), fontsize = 11)
-    Label(fig[0, 1:3], fig_title, fontsize = 16, font = :bold)
+    fig = Figure(size = (2000, 1400), fontsize = 11)
+    Label(fig[0, 1:6], fig_title, fontsize = 16, font = :bold)
 
     # Panel 1: Current Speed + Vectors
     ax1 = Axis(fig[1, 1], title = "Surface Current Speed |u_h| (cm/s)",
@@ -136,30 +136,32 @@ function plot_multi_panel_dashboard(
     Colorbar(fig[1, 2], hm1, label = "cm/s", height = Relative(0.8))
 
     # Panel 2: Temperature + Isotherms
-    ax2 = Axis(fig[1, 2], title = "Surface Temperature (°C)",
+    ax2 = Axis(fig[1, 3], title = "Surface Temperature (°C)",
                xlabel = "Longitude (°E)", ylabel = "Latitude (°N)", aspect = DataAspect())
     temp_surf = Float64.(hydro.temperature[:, :, k_surf])
     mask_bathy!(temp_surf, bathy, k_surf)
     hm2 = heatmap!(ax2, lons, lats, temp_surf, colormap = :thermal, nan_color = :transparent)
     contour!(ax2, lons, lats, temp_surf, levels = -2:1:20, color = :white, linewidth = 0.5)
-    Colorbar(fig[1, 3], hm2, label = "°C", height = Relative(0.8))
+    Colorbar(fig[1, 4], hm2, label = "°C", height = Relative(0.8))
 
     # Panel 3: Vertical Eddy Diffusivity (log scale)
     ax3 = Axis(fig[2, 1], title = "Vertical Eddy Diffusivity κ_v (log10, m²/s)",
                xlabel = "Longitude (°E)", ylabel = "Latitude (°N)", aspect = DataAspect())
     diff_surf = Float64.(hydro.diffusion[:, :, k_surf])
     mask_bathy!(diff_surf, bathy, k_surf)
-    diff_log = log10.(clamp.(diff_surf, 1e-6, 1e-2))
+    # Non-positive values have no logarithm; drop them instead of clipping.
+    diff_surf[diff_surf .<= 0.0] .= NaN
+    diff_log = log10.(diff_surf)
     hm3 = heatmap!(ax3, lons, lats, diff_log, colormap = :turbid, nan_color = :transparent)
     Colorbar(fig[2, 2], hm3, label = "log10(κ_v)", height = Relative(0.8))
 
     # Panel 4: Stratification N²
-    ax4 = Axis(fig[2, 2], title = "Buoyancy Frequency N² (10⁻⁴ s⁻²)",
+    ax4 = Axis(fig[2, 3], title = "Buoyancy Frequency N² (10⁻⁴ s⁻²)",
                xlabel = "Longitude (°E)", ylabel = "Latitude (°N)", aspect = DataAspect())
     strat_surf = Float64.(hydro.stratification[:, :, k_surf] .* 10000.0)
     mask_bathy!(strat_surf, bathy, k_surf)
     hm4 = heatmap!(ax4, lons, lats, strat_surf, colormap = :ice, nan_color = :transparent)
-    Colorbar(fig[2, 3], hm4, label = "10⁻⁴ s⁻²", height = Relative(0.8))
+    Colorbar(fig[2, 4], hm4, label = "10⁻⁴ s⁻²", height = Relative(0.8))
 
     # Panel 5: Vertical Cross-Section (Temperature)
     ax5 = Axis(fig[3, 1], title = "Temperature Cross-Section (Central Latitude)",
@@ -183,12 +185,13 @@ function plot_multi_panel_dashboard(
 
     # Panel 6: Particle Trajectories (if provided)
     if !isnothing(trajectories)
-        ax6 = Axis(fig[3, 2:3], title = "Larval Trajectories (Stage Coloration)",
+        ax6 = Axis(fig[3, 3:4], title = "Larval Trajectories (Stage Coloration)",
                    xlabel = "Longitude (°E)", ylabel = "Latitude (°N)", aspect = DataAspect())
         n_p, n_t = size(trajectories.lons)
         stage_colors = Dict(
-            :zoea1 => :lightblue, :zoea2 => :dodgerblue, :megalopa => :orange,
-            :instar1 => :green, :dead => :red, :settled => :purple
+            :egg => :lightgray, :zoea1 => :lightblue, :zoea2 => :dodgerblue,
+            :megalopa => :orange, :instar1_settled => :green,
+            :off_domain => :purple, :dead => :red
         )
         for p in 1:n_p
             if !isnothing(trajectories.alive) && !trajectories.alive[p]
@@ -207,17 +210,23 @@ function plot_multi_panel_dashboard(
     else
         # Fallback: Connectivity matrix if provided
         if !isnothing(connectivity)
-            ax6 = Axis(fig[3, 2], title = "Regional Connectivity P_ij",
-                       xlabel = "Destination Stratum", ylabel = "Source Stratum")
-            hm6 = heatmap!(ax6, connectivity.source_labels, connectivity.dest_labels,
-                          connectivity.matrix, colormap = :blues)
-            Colorbar(fig[3, 3], hm6, label = "P_ij")
+            strata = [string(s) for s in connectivity.strata_names]
+            ax6 = Axis(fig[3, 3:4], title = "Regional Connectivity P_ij",
+                       xlabel = "Destination Stratum", ylabel = "Source Stratum",
+                       xticks = (1:length(strata), strata),
+                       yticks = (1:length(strata), strata),
+                       xticklabelrotation = pi / 8)
+            # The matrix is P[source, destination]; heatmap! maps z[i, j] to
+            # (x = i, y = j), so it is transposed to match the axis labels.
+            hm6 = heatmap!(ax6, permutedims(Float64.(connectivity.matrix)), colormap = :blues)
+            Colorbar(fig[3, 5], hm6, label = "P_ij")
         else
-            ax6 = Axis(fig[3, 2], title = "Surface Salinity (PSU)")
+            ax6 = Axis(fig[3, 3:4], title = "Surface Salinity (PSU)",
+                       xlabel = "Longitude (°E)", ylabel = "Latitude (°N)", aspect = DataAspect())
             sal_surf = Float64.(hydro.salinity[:, :, k_surf])
             mask_bathy!(sal_surf, bathy, k_surf)
             hm6 = heatmap!(ax6, lons, lats, sal_surf, colormap = :haline, nan_color = :transparent)
-            Colorbar(fig[3, 3], hm6, label = "PSU", height = Relative(0.8))
+            Colorbar(fig[3, 5], hm6, label = "PSU", height = Relative(0.8))
         end
     end
 

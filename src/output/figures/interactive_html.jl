@@ -15,6 +15,13 @@ using Zarr
 # Format a real scalar for RFC 8259 JSON, mapping non-finite values to `null`.
 _json_num(x::Real; digits::Int = 4) = isfinite(x) ? string(round(x; digits = digits)) : "null"
 
+# Escape a string for a JS string literal (run keys and titles are user-supplied).
+_js_string(s) = replace(String(s), "\\" => "\\\\", "\"" => "\\\"",
+                         "\n" => "\\n", "\r" => "\\r")
+
+# Escape a string for HTML text content.
+_html_escape(s) = replace(String(s), "&" => "&amp;", "<" => "&lt;", ">" => "&gt;")
+
 """
     export_interactive_tracks_html(
         output_path::AbstractString;
@@ -117,6 +124,11 @@ function export_interactive_tracks_html(
     end
 
     # 2. Serialize each run
+    # Colour-scale maxima, accumulated across runs so the dashboard palette and
+    # legend match the payload instead of assuming 200 m / 12 °C / 270 DD.
+    depth_scale = 0.0
+    temp_scale = 0.0
+    dd_scale = 0.0
     run_json_blocks = String[]
     for (run_key, run_data) in runs_dict
         trajs = canonicalize_trajectories(run_data.trajectories)
@@ -130,6 +142,16 @@ function export_interactive_tracks_html(
         temps = trajs.temperatures
         dds = trajs.degree_days_timeseries
         survs = trajs.survival_probability
+
+        for x in depths
+            isfinite(x) && (depth_scale = max(depth_scale, abs(Float64(x))))
+        end
+        for x in temps
+            isfinite(x) && (temp_scale = max(temp_scale, Float64(x)))
+        end
+        for x in dds
+            isfinite(x) && (dd_scale = max(dd_scale, Float64(x)))
+        end
 
         statuses = [string(s) for s in trajs.settlement_status]
         alive = trajs.alive
@@ -213,32 +235,43 @@ function export_interactive_tracks_html(
                 lon_val = round(lons_c[i], digits = 4)
                 lat_val = round(lats_c[j], digits = 4)
 
-                if !isnothing(dens_mat) && !isnan(dens_mat[i, j]) && dens_mat[i, j] > 1e-4
-                    d_val = round(dens_mat[i, j], digits = 5)
-                    push!(dens_entries, "{\"lon\":$(lon_val),\"lat\":$(lat_val),\"density\":$(d_val)}")
+                # `isfinite`, not `!isnan`: Inf is not NaN and would be written as
+                # the bare token `Inf`, which is invalid JSON. `_json_num` maps
+                # non-finite values to `null`.
+                if !isnothing(dens_mat) && isfinite(dens_mat[i, j]) && dens_mat[i, j] > 1e-4
+                    push!(dens_entries, "{\"lon\":$(_json_num(lon_val)),\"lat\":$(_json_num(lat_val))," *
+                                        "\"density\":$(_json_num(dens_mat[i, j]; digits = 5))}")
                 end
 
-                if has_u && has_v && !isnan(g_disp.u_mean[i, j]) && !isnan(g_disp.v_mean[i, j])
-                    u_cm = round(g_disp.u_mean[i, j] * 100.0, digits = 2)
-                    v_cm = round(g_disp.v_mean[i, j] * 100.0, digits = 2)
-                    spd = round(hypot(u_cm, v_cm), digits = 2)
-                    diff_val = has_diff && !isnan(g_disp.diffusivity[i, j]) ? round(g_disp.diffusivity[i, j], digits = 1) : 10.0
+                if has_u && has_v && isfinite(g_disp.u_mean[i, j]) && isfinite(g_disp.v_mean[i, j])
+                    u_cm = g_disp.u_mean[i, j] * 100.0
+                    v_cm = g_disp.v_mean[i, j] * 100.0
+                    spd = hypot(u_cm, v_cm)
+                    # Missing diffusivity is `null`, not an invented 10 m²/s.
+                    diff_val = has_diff && isfinite(g_disp.diffusivity[i, j]) ?
+                               g_disp.diffusivity[i, j] : NaN
                     if spd > 0.1
-                        push!(quiver_entries, "{\"lon\":$(lon_val),\"lat\":$(lat_val),\"u\":$(u_cm),\"v\":$(v_cm),\"speed\":$(spd),\"diff\":$(diff_val)}")
+                        push!(quiver_entries, "{\"lon\":$(_json_num(lon_val)),\"lat\":$(_json_num(lat_val))," *
+                                              "\"u\":$(_json_num(u_cm; digits = 2)),\"v\":$(_json_num(v_cm; digits = 2))," *
+                                              "\"speed\":$(_json_num(spd; digits = 2)),\"diff\":$(_json_num(diff_val; digits = 1))}")
                     end
                 end
 
-                if has_t && !isnan(g_disp.mean_exposure_temperature[i, j])
-                    t_val = round(g_disp.mean_exposure_temperature[i, j], digits = 2)
-                    dd_val = has_dd && !isnan(g_disp.mean_degree_days[i, j]) ? round(g_disp.mean_degree_days[i, j], digits = 1) : 40.0
-                    push!(therm_entries, "{\"lon\":$(lon_val),\"lat\":$(lat_val),\"temp\":$(t_val),\"dd\":$(dd_val)}")
+                if has_t && isfinite(g_disp.mean_exposure_temperature[i, j])
+                    # Missing degree-days is `null`, not an invented 40 °C·d.
+                    dd_val = has_dd && isfinite(g_disp.mean_degree_days[i, j]) ?
+                             g_disp.mean_degree_days[i, j] : NaN
+                    push!(therm_entries, "{\"lon\":$(_json_num(lon_val)),\"lat\":$(_json_num(lat_val))," *
+                                         "\"temp\":$(_json_num(g_disp.mean_exposure_temperature[i, j]; digits = 2))," *
+                                         "\"dd\":$(_json_num(dd_val; digits = 1))}")
                 end
             end
         end
 
+        run_key_js = _js_string(run_key)
         run_json = """
-        "$(run_key)": {
-            "name": "$(run_key)",
+        "$(run_key_js)": {
+            "name": "$(run_key_js)",
             "times": [$(join(t_days, ","))],
             "particles": $(particles_json),
             "settlement_density": [$(join(dens_entries, ","))],
@@ -248,6 +281,11 @@ function export_interactive_tracks_html(
         """
         push!(run_json_blocks, run_json)
     end
+
+    # Round the scales outward so the legend shows readable bounds.
+    depth_scale = max(50.0, ceil(depth_scale / 50.0) * 50.0)
+    temp_scale = max(1.0, ceil(temp_scale))
+    dd_scale = max(30.0, ceil(dd_scale / 30.0) * 30.0)
 
     runs_master_json = "{\n" * join(run_json_blocks, ",\n") * "\n}"
     default_run_key = first(keys(runs_dict))
@@ -263,7 +301,7 @@ function export_interactive_tracks_html(
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>$(title)</title>
+    <title>$(_html_escape(title))</title>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1097,7 +1135,7 @@ function export_interactive_tracks_html(
             const dd = String(d.getUTCDate()).padStart(2, '0');
             return `\${yyyy}-\${mm}-\${dd}`;
         }
-        let activeRunKey = "$(default_run_key)";
+        let activeRunKey = "$(_js_string(default_run_key))";
         let currentRun = null;
 
         const STAGE_COLORS = {
@@ -1146,7 +1184,8 @@ function export_interactive_tracks_html(
 
         function isHabitatIncluded(p) {
             if (habitatFilter === "all") return true;
-            const h = (p.release_hsi !== undefined && p.release_hsi !== null) ? p.release_hsi : 1.0;
+            // A missing HSI is unknown habitat, not optimal habitat.
+            const h = (p.release_hsi !== undefined && p.release_hsi !== null) ? p.release_hsi : 0.0;
             if (habitatFilter === "viable") return h > 0.0;
             if (habitatFilter === "optimal") return h >= 0.5;
             return true;
@@ -1187,14 +1226,14 @@ function export_interactive_tracks_html(
             if (colorMode === "stage") return STAGE_COLORS[p.stages[step]] || "#38bdf8";
             if (colorMode === "depth") {
                 const d = p.depths[step];
-                return d !== null ? lerpColorStops(Math.abs(d) / 200.0, DEPTH_STOPS) : "#64748b";
+                return d !== null ? lerpColorStops(Math.abs(d) / $(depth_scale), DEPTH_STOPS) : "#64748b";
             }
             if (colorMode === "temp") {
                 const v = p.temps[step];
-                return v !== null ? lerpColorStops(v / 12.0, TEMP_STOPS) : "#64748b";
+                return v !== null ? lerpColorStops(v / $(temp_scale), TEMP_STOPS) : "#64748b";
             }
             const dd = p.dds[step];
-            return dd !== null ? lerpColorStops(dd / 270.0, DD_STOPS) : "#64748b";
+            return dd !== null ? lerpColorStops(dd / $(dd_scale), DD_STOPS) : "#64748b";
         }
 
         function updateLegend(title, unit, minV, maxV, gradientCss) {
@@ -1215,11 +1254,11 @@ function export_interactive_tracks_html(
                 document.getElementById('legend-gradient-wrap').style.display = 'none';
                 document.getElementById('legend-swatches').style.display = 'grid';
             } else if (mode === "depth") {
-                updateLegend("Drift Depth", "m", "0.0", "200.0", "linear-gradient(to right, #38bdf8, #1e3a8a)");
+                updateLegend("Drift Depth", "m", "0.0", "$(depth_scale)", "linear-gradient(to right, #38bdf8, #1e3a8a)");
             } else if (mode === "temp") {
-                updateLegend("Ambient Temperature", "°C", "0.0", "12.0", "linear-gradient(to right, #38bdf8, #10b981, #f59e0b, #ef4444)");
+                updateLegend("Ambient Temperature", "°C", "0.0", "$(temp_scale)", "linear-gradient(to right, #38bdf8, #10b981, #f59e0b, #ef4444)");
             } else {
-                updateLegend("Degree-Days", "DD", "0.0", "270.0", "linear-gradient(to right, #38bdf8, #a855f7, #f97316)");
+                updateLegend("Degree-Days", "DD", "0.0", "$(dd_scale)", "linear-gradient(to right, #38bdf8, #a855f7, #f97316)");
             }
         }
 
@@ -2245,9 +2284,9 @@ function resolve_hydrodynamic_frame_data(
             # Immersed cells: bottom is shallower than current depth or dry land (bathy >= 0)
             is_dry = (bathy .>= 0.0) .| (z_cur .< bathy)
             out[is_dry] .= NaN
-        elseif any(out .!= 0.0)
-            out[out .== 0.0] .= NaN
         end
+        # Without bathymetry there is no basis to call a zero "dry": zero is a
+        # physical value for w, vorticity and anomalies, so the field is left as is.
         return out
     end
 

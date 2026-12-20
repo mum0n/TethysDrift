@@ -1,0 +1,8 @@
+# Baseline full-domain inter-CFA transition probabilities P_ij (Section 3.3).
+# n = 1200 releases, 509 surviving trajectories, 2020-01-01 start.
+# Rows are source strata and columns are destination strata; each row sums to one.
+source,CFA North,CFA South,CFA 4X,Outside / Offshore
+CFA North,0.210526,0.473684,0.052632,0.263158
+CFA South,0.047945,0.534247,0.184932,0.232877
+CFA 4X,0.000000,0.275862,0.724138,0.000000
+Outside / Offshore,0.101587,0.209524,0.000000,0.688889

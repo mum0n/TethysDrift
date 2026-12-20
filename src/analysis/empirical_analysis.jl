@@ -89,10 +89,14 @@ function estimate_empirical_movement(
     trajs = canonicalize_trajectories(trajectories)
     lons = trajs.lons
     lats = trajs.lats
+    stages = trajs.stages
     times = trajs.times
 
     n_particles, n_times = size(lons)
     r_earth = 6.371e6
+    # Stationary states contribute zero-velocity "increments" if they are binned as
+    # motion, biasing the mean advection toward zero in settlement and boundary cells.
+    inactive = (:egg, :instar1_settled, :dead, :off_domain)
 
     for p in 1:n_particles
         for t in 1:(n_times - 1)
@@ -103,9 +107,13 @@ function estimate_empirical_movement(
             if dt <= 0.0 || isnan(x0) || isnan(x1) || isnan(y0) || isnan(y1)
                 continue
             end
+            (stages[p, t] in inactive || stages[p, t + 1] in inactive) && continue
+            # A start point outside the analysis window belongs to no cell; clamping
+            # it into an edge cell would inflate that cell's count and variance.
+            if !(lon_bins[1] <= x0 <= lon_bins[end] && lat_bins[1] <= y0 <= lat_bins[end])
+                continue
+            end
 
-            # Binning index logic: Clamp x0, y0 to bins.
-            # Using max(1, min(n, index)) ensures indices stay within [1, n_bins]
             i_lon = clamp(searchsortedlast(lon_bins, x0), 1, n_lon)
             j_lat = clamp(searchsortedlast(lat_bins, y0), 1, n_lat)
             
@@ -234,7 +242,13 @@ function compute_gridded_recruitment_metrics(
             j_start = 0
         end
 
-        if lon_bins[1] <= lon_end <= lon_bins[end] && lat_bins[1] <= lat_end <= lat_bins[end]
+        # Only settled larvae are settlement. Dead, off-domain and still-pelagic
+        # particles keep a terminal position too, and counting them here (as the
+        # earlier version did) turns the settlement kernel into a terminal-position
+        # kernel and dilutes `success_rate` with particles that never settled.
+        is_settled = stat in (:settled_successful, :settled_unsuitable)
+        if is_settled && lon_bins[1] <= lon_end <= lon_bins[end] &&
+           lat_bins[1] <= lat_end <= lat_bins[end]
             i_end = clamp(searchsortedlast(lon_bins, lon_end), 1, n_lon)
             j_end = clamp(searchsortedlast(lat_bins, lat_end), 1, n_lat)
             settlement_density[i_end, j_end] += 1
@@ -302,7 +316,8 @@ temperature, and cumulative thermal mortality fractions across the spatial domai
   - `mean_exposure_temperature`: Average ambient temperature (\$^\\circ\\text{C}\$).
   - `max_exposure_temperature`: Maximum peak exposure temperature (\$^\\circ\\text{C}\$).
   - `mean_survival_probability`: Mean physiological survival probability in cell.
-  - `thermal_mortality_fraction`: Fraction of mortality attributed to thermal stress.
+  - `thermal_mortality_fraction`: Fraction of particles that died in the cell. This is
+    total mortality from all sources, not an attribution to thermal stress alone.
 """
 function compute_gridded_thermal_metrics(
     trajectories::NamedTuple;
@@ -581,8 +596,9 @@ point-in-polygon classification and Leaflet/Makie visualizations.
 
 # Inputs
 - `dir_path::AbstractString`: Directory path containing the polygon `.dat` files.
-- `intersect_coastline::Bool`: Whether to ensure polygon boundaries are clipped strictly
-  to marine waters excluding emergent land (default `true`).
+- `intersect_coastline::Bool`: Whether to clip polygon boundaries to marine waters
+  excluding emergent land (default `false`; the polygons are only used to classify
+  particle positions, which are already constrained to wet cells).
 
 # Outputs
 - `Vector{NamedTuple}`: List of polygon objects containing `name`, `code`, `lons`, `lats`,
@@ -594,12 +610,7 @@ function load_cfa_polygons(
 )
     search_dirs = String[String(dir_path)]
     pkg_data = normpath(joinpath(@__DIR__, "..", "..", "data"))
-    pkg_docs = normpath(joinpath(@__DIR__, "..", "..", "docs"))
-    for d in (pkg_data, pkg_docs)
-        if d != String(dir_path) && !(d in search_dirs)
-            push!(search_dirs, d)
-        end
-    end
+    pkg_data != String(dir_path) && push!(search_dirs, pkg_data)
 
     resolved_dir = nothing
     cfa_files = String[]
@@ -615,6 +626,10 @@ function load_cfa_polygons(
 
     if isempty(cfa_files) || isnothing(resolved_dir)
         return NamedTuple[]
+    end
+    if resolved_dir != String(dir_path)
+        @warn "No cfa*.dat files in $(dir_path); using the package's shipped " *
+              "polygons in $(resolved_dir)." maxlog = 1
     end
 
     # Deterministic shelf order: CFA North (20-22) -> CFA South (23-24) -> CFA 4X -> others.
@@ -808,7 +823,7 @@ end
         strata_definitions::Union{Nothing, AbstractVector{<:NamedTuple}} = nothing,
         strata_classifier::Union{Nothing, Function} = nothing,
         normalize_rows::Bool = true,
-        empty_strata_mode::Symbol = :identity
+        empty_strata_mode::Symbol = :nan
     )
 
 Derive the transition probability connectivity matrix \$P_{ij} = N_{i \\to j} / N_i\$
@@ -824,7 +839,8 @@ or bounding box intervals.
   stratum name or index.
 - `normalize_rows::Bool`: Whether to normalize rows into conditional transition probabilities
   \$P_{ij} = N_{ij} / N_i\$ (default `true`).
-- `empty_strata_mode::Symbol`: How to handle strata with zero particle releases (`:identity`, `:zero`, `:nan`).
+- `empty_strata_mode::Symbol`: How to handle strata with zero surviving particles
+  (`:nan` by default, or `:identity`, `:zero`).
 
 # Outputs
 - `NamedTuple`:
@@ -860,10 +876,18 @@ function compute_empirical_connectivity(
         nothing
     end
 
-    # 2. Build classification function supporting both polygons and bounding boxes
+    # 2. Build classification function supporting both polygons and bounding boxes.
+    # A stratum with neither geometry is an explicit catch-all, and it is only used
+    # after every geometric stratum has been tried. Without one, an unmatched point
+    # is an error: silently assigning it to the last stratum would make the last
+    # zone's row absorb every unclassified particle.
     classify_fn = if !isnothing(strata_classifier)
         strata_classifier
     else
+        has_geometry = d -> (hasproperty(d, :lons) && hasproperty(d, :lats) &&
+                             length(d.lons) >= 3) ||
+                            (hasproperty(d, :lon) && hasproperty(d, :lat))
+        catch_all = findfirst(d -> !has_geometry(d), defs)
         (lon, lat) -> begin
             for (idx, d) in enumerate(defs)
                 if hasproperty(d, :lons) && hasproperty(d, :lats) && length(d.lons) >= 3
@@ -876,7 +900,9 @@ function compute_empirical_connectivity(
                     end
                 end
             end
-            return length(defs) # Default to last zone (e.g. Offshore)
+            catch_all !== nothing && return catch_all
+            error("No stratum contains (lon = $(lon), lat = $(lat)) and no catch-all " *
+                  "stratum is defined. Add an explicit Outside / Offshore entry.")
         end
     end
 
@@ -887,6 +913,22 @@ function compute_empirical_connectivity(
     end
 
     n_strata   = length(strata_names)
+    # A classifier may return an index or a stratum name (Symbol/String), as the
+    # docstring promises. Resolve both, and reject an unknown name instead of
+    # dropping the particle through a range check.
+    resolve_stratum = raw -> begin
+        if raw isa Integer
+            (1 <= raw <= n_strata) || error(
+                "Classifier returned stratum index $(raw), outside 1:$(n_strata).")
+            Int(raw)
+        else
+            key = lowercase(string(raw))
+            idx = findfirst(nm -> lowercase(nm) == key, strata_names)
+            isnothing(idx) && error(
+                "Classifier returned '$(raw)', which is not one of $(strata_names).")
+            idx
+        end
+    end
     # Canonicalize trajectory dataset to guarantee uniform shapes
     trajs = canonicalize_trajectories(trajectories)
     counts          = zeros(Float64, n_strata, n_strata)
@@ -901,14 +943,15 @@ function compute_empirical_connectivity(
         lon_start, lat_start = lons[p, 1], lats[p, 1]
         lon_end, lat_end     = lons[p, end], lats[p, end]
 
-        idx_src = classify_fn(lon_start, lat_start)
-        idx_dst = classify_fn(lon_end, lat_end)
+        idx_src = resolve_stratum(classify_fn(lon_start, lat_start))
+        idx_dst = resolve_stratum(classify_fn(lon_end, lat_end))
 
-        if 1 <= idx_src <= n_strata && 1 <= idx_dst <= n_strata
-            weight = Float64(survs[p, end])
-            counts[idx_src, idx_dst]           += weight
-            counts_unweighted[idx_src, idx_dst] += 1
-        end
+        weight = Float64(survs[p, end])
+        isfinite(weight) || error(
+            "survival_probability is $(weight) at the final time for particle $(p); " *
+            "connectivity cannot be weighted by a missing value.")
+        counts[idx_src, idx_dst]           += weight
+        counts_unweighted[idx_src, idx_dst] += 1
     end
 
     trans_prob = zeros(Float64, n_strata, n_strata)
@@ -1155,8 +1198,9 @@ function export_larval_dispersal_netcdf(
         v_p_temp = defVar(ds, "particle_temperature", Float32, ("particle", "time"); shuffle = true, deflatelevel = 7)
         v_p_temp.attrib["long_name"] = "Ambient In-Situ Temperature"
         v_p_temp.attrib["units"] = "degree_Celsius"
+        # An absent field is written as NaN, not as a plausible-looking 4 °C.
         temp_matrix = hasproperty(trajectories, :temperatures) && !isnothing(trajectories.temperatures) ?
-                      trajectories.temperatures : fill(4.0, n_particles, n_times)
+                      trajectories.temperatures : fill(NaN, n_particles, n_times)
         v_p_temp[:, :] = Float32.(temp_matrix)
 
         v_p_dd = defVar(ds, "particle_degree_days", Float32, ("particle", "time"); shuffle = true, deflatelevel = 7)
@@ -1166,7 +1210,8 @@ function export_larval_dispersal_netcdf(
                     trajectories.degree_days_timeseries :
                     (hasproperty(trajectories, :degree_days) && trajectories.degree_days isa AbstractMatrix ?
                      trajectories.degree_days :
-                     repeat(hasproperty(trajectories, :degree_days) ? trajectories.degree_days : fill(40.0, n_particles), 1, n_times))
+                     repeat(hasproperty(trajectories, :degree_days) ? trajectories.degree_days : fill(NaN, n_particles),
+                            1, n_times))
         v_p_dd[:, :] = Float32.(dd_matrix)
 
         # Global Attributes
@@ -1176,18 +1221,16 @@ function export_larval_dispersal_netcdf(
         ds.attrib["conventions"] = "CF-1.8"
         ds.attrib["species"] = "Chionoecetes opilio (Snow Crab)"
 
-        config_str = if !isnothing(config)
-            if config isa AbstractString
-                config
-            else
-                s_io = IOBuffer()
-                TOML.print(s_io, config; sorted = true)
-                String(take!(s_io))
-            end
+        # Only the configuration that produced the trajectories may be recorded. Reading
+        # `TethysDrift.toml` from the working directory would attach an unrelated run's
+        # parameters to this archive.
+        config_str = if isnothing(config)
+            "not recorded"
+        elseif config isa AbstractString
+            config
         else
-            cfg = load_configuration()
             s_io = IOBuffer()
-            TOML.print(s_io, cfg; sorted = true)
+            TOML.print(s_io, config; sorted = true)
             String(take!(s_io))
         end
         ds.attrib["configuration"] = config_str

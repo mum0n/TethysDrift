@@ -45,6 +45,39 @@ function _reject_legacy_keys(config_dict::AbstractDict, section::AbstractString,
 end
 
 """
+    _validate_consumed_keys(config_dict, consumed) -> Nothing
+
+Fail when the configuration contains a key that `configuration_to_options` never
+read. Such a key is indistinguishable from a missing one: the conversion falls
+back to its default and the run proceeds with a parameter the file does not
+actually control. `consumed` is the set of `(section, key)` pairs recorded by the
+reader's `get_val`. Sections owned by the ocean half are skipped, since this
+package reads only part of them by design.
+
+Nested tables are reported by their top-level key; no shipped configuration uses
+them.
+"""
+function _validate_consumed_keys(config_dict::AbstractDict,
+                                 consumed::Set{Tuple{String, String}})
+    unknown = Tuple{String, String}[]
+    for (section, table) in config_dict
+        table isa AbstractDict || continue
+        # Ocean-owned sections are validated by the ocean half: this package reads
+        # only part of them, so an unread key there is not necessarily a mistake.
+        section_domain(String(section)) == OCEAN && continue
+        for key in keys(table)
+            (String(section), String(key)) in consumed ||
+                push!(unknown, (String(section), String(key)))
+        end
+    end
+    isempty(unknown) || error(
+        "Unrecognised configuration key(s): " *
+        join(["[$s] $k" for (s, k) in sort(unknown)], ", ") *
+        ". They would silently take default values; remove them or correct the spelling.")
+    return nothing
+end
+
+"""
     _stage_vector(value, n::Int, name::AbstractString) -> NTuple
 
 A per-stage parameter read from the configuration, as a tuple of `n` floats.
@@ -82,8 +115,12 @@ allowing optional keyword parameter overrides.
 function configuration_to_options(config_dict::AbstractDict;
                                   config_name::AbstractString = "",
                                   overrides...)
-    # Helper to safely extract nested values with defaults
+    # Helper to safely extract nested values with defaults. Every key it is asked
+    # for is recorded, so the keys actually consumed by this conversion can be
+    # compared with the keys the file contains (see `_validate_consumed_keys`).
+    consumed = Set{Tuple{String, String}}()
     function get_val(section::String, key::String, default_val)
+        push!(consumed, (String(section), String(key)))
         if haskey(config_dict, section) && haskey(config_dict[section], key)
             return config_dict[section][key]
         end
@@ -113,7 +150,6 @@ function configuration_to_options(config_dict::AbstractDict;
     # from here rather than hardcoded, so a config can actually shape its own seabed.
     inshore_depth = Float64(get_val("bathymetry", "inshore_depth", -20.0))
     shelf_slope   = Float64(get_val("bathymetry", "shelf_slope", 500.0))
-    mask_bay_of_fundy = Bool(get_val("bathymetry", "mask_bay_of_fundy", false))
 
     # an empty read is not an error; it simply means no constituents were requested.
     #
@@ -156,6 +192,8 @@ function configuration_to_options(config_dict::AbstractDict;
     # real Scotian Shelf current. Use a negative value to disable the clamp.
     _mcs = Float64(get_val("hydrodynamics", "max_current_speed", 3.0))
     max_current_speed = _mcs > 0 ? _mcs : nothing
+    use_gpu = Bool(get_val("hydrodynamics", "use_gpu", false))
+    fallback_to_cpu = Bool(get_val("hydrodynamics", "fallback_to_cpu", false))
 
     n_parts   = Int(get_val("biology", "n_particles", 100))
     track_days = Float64(get_val("biology", "track_duration_days", 5.0))
@@ -163,19 +201,25 @@ function configuration_to_options(config_dict::AbstractDict;
     track_dt  = Float64(get_val("biology", "track_dt_seconds", 300.0))
     min_depth = Float64(get_val("biology", "min_seabed_depth", 100.0))
     max_depth_raw = Float64(get_val("biology", "max_seabed_depth", 0.0))
-    max_depth = max_depth_raw <= 0.0 ? Inf : max_depth_raw
+    # 0 means "no maximum" (the key is optional); a negative depth is not a
+    # distinct way to say the same thing, it is an invalid bound.
+    max_depth_raw < 0.0 && error(
+        "[biology] max_seabed_depth must be >= 0 (0 disables the cap), got $(max_depth_raw).")
+    max_depth = max_depth_raw == 0.0 ? Inf : max_depth_raw
     diff_h    = Float64(get_val("biology", "diffusivity_h", 10.0))
     diff_v    = Float64(get_val("biology", "diffusivity_v", 1e-4))
 
     rel_mode_str = String(get_val("biology", "release_depth_mode", "bottom"))
     rel_mode = Symbol(lowercase(rel_mode_str))
     raw_offset = get_val("biology", "bottom_release_offset", [0.5, 3.0])
-    b_offset = if raw_offset isa Vector && length(raw_offset) >= 2
-        (Float64(raw_offset[1]), Float64(raw_offset[2]))
-    elseif raw_offset isa Tuple && length(raw_offset) >= 2
-        (Float64(raw_offset[1]), Float64(raw_offset[2]))
+    b_offset = if raw_offset isa Union{Vector, Tuple} && length(raw_offset) >= 2
+        lo, hi = Float64(raw_offset[1]), Float64(raw_offset[2])
+        (lo <= hi && lo >= 0.0) || error(
+            "[biology] bottom_release_offset must be a non-negative (low, high) pair, " *
+            "got $((lo, hi)).")
+        (lo, hi)
     else
-        (0.5, 3.0)
+        error("[biology] bottom_release_offset must contain two numbers, got $(raw_offset).")
     end
     init_ascent = Bool(get_val("biology", "enable_initial_ascent", true))
     asc_spd     = Float64(get_val("biology", "ascent_speed", 0.010))
@@ -380,11 +424,16 @@ function configuration_to_options(config_dict::AbstractDict;
             "range and nz instead."
         )
         dst = joinpath(input_dir, basename(v_file))
-        isfile(dst) || cp(src, dst, force = true)
+        mkpath(input_dir)
+        # Refresh when the source is newer: an edited side-car was previously never
+        # re-copied once an older copy existed under the same basename.
+        if !isfile(dst) || mtime(src) > mtime(dst)
+            cp(src, dst, force = true)
+        end
         v_file = dst
     end
     atmo_src = Symbol(lowercase(String(get_val("atmosphere", "source",
-                                               get_val("atmosphere", "forcing", "era5_climatology")))))
+                                               get_val("atmosphere", "forcing", "era5")))))
     obc_src_val = get_val("boundaries", "ocean_boundary_source", nothing)
     if isnothing(obc_src_val)
         obc_src_val = get_val("boundaries", "parent_ocean", "glorys12v1")
@@ -395,7 +444,7 @@ function configuration_to_options(config_dict::AbstractDict;
     # Initial 3-D hydrography (T, S). Read from `[data]`, independent of the
     # bathymetry/wind `bathy_source` and the lateral `ocean_boundary_source`, because the
     # initial water column is a separate choice from the forcing and the boundaries.
-    hydro_src = Symbol(lowercase(String(get_val("data", "hydrography_source", "synthetic"))))
+    hydro_src = Symbol(lowercase(String(get_val("data", "hydrography_source", "woa23"))))
     hydro_month = Int(get_val("data", "hydrography_month", 0))
 
     # Lateral boundary relaxation (Price & Aumont 2011) parameters
@@ -409,7 +458,7 @@ function configuration_to_options(config_dict::AbstractDict;
     max_dt_val = Float64(get_val("hydrodynamics", "max_dt_seconds", sim_dt))
 
     # Construct HydrodynamicOptions with overrides applied
-    return HydrodynamicOptions(;
+    opts = HydrodynamicOptions(;
         domain_lon = (lon_min, lon_max),
         domain_lat = (lat_min, lat_max),
         domain_z = (z_min, z_max),
@@ -466,8 +515,8 @@ function configuration_to_options(config_dict::AbstractDict;
         enable_initial_ascent = init_ascent,
         ascent_speed = asc_spd,
         ascent_target_depth = asc_target,
-        use_gpu = false,
-        fallback_to_cpu = false,
+        use_gpu = use_gpu,
+        fallback_to_cpu = fallback_to_cpu,
           interactive_map = interactive,
         zarr_path = zarr_path,
         storage_backend = storage_backend,
@@ -495,8 +544,6 @@ function configuration_to_options(config_dict::AbstractDict;
         vertical_depths = v_depths,
         atmospheric_source = atmo_src,
     ocean_boundary_source = obc_src,
-    embedding_lon = embedding_domain_ranges(config_dict).lon,
-    embedding_lat = embedding_domain_ranges(config_dict).lat,
     hydrography_source = hydro_src,
     hydrography_month = hydro_month,
         obc_type = obc_tp,
@@ -517,9 +564,11 @@ function configuration_to_options(config_dict::AbstractDict;
         cv_molt = cv_molt,
         cv_mortality = cv_mortality,
         cv_settlement = cv_settlement,
-        mask_bay_of_fundy = mask_bay_of_fundy,
+        title = String(get_val("visualization", "title", "")),
         overrides...
     )
+    _validate_consumed_keys(config_dict, consumed)
+    return opts
 end
 
 """
@@ -571,8 +620,7 @@ function options_to_configuration(opts::HydrodynamicOptions)::Dict{String, Any}
         ),
         "bathymetry" => Dict{String, Any}(
             "inshore_depth" => opts.inshore_depth,
-            "shelf_slope" => opts.shelf_slope,
-            "mask_bay_of_fundy" => opts.mask_bay_of_fundy
+            "shelf_slope" => opts.shelf_slope
         ),
         "tides" => Dict{String, Any}(
         ),
@@ -667,7 +715,8 @@ function options_to_configuration(opts::HydrodynamicOptions)::Dict{String, Any}
             "anim_format" => opts.anim_format,
             "anim_depth" => opts.anim_depth,
             "anim_overlay_particles" => opts.anim_overlay_particles,
-            "anim_output_path" => opts.anim_output_path
+            "anim_output_path" => opts.anim_output_path,
+            "title" => opts.title
         )
     )
 end
@@ -700,10 +749,9 @@ function to_hydrodynamic_config(opts::HydrodynamicOptions; kwargs...)::Hydrodyna
         :wind_time_iso             => opts.wind_time_iso,
         :inshore_depth            => opts.inshore_depth,
         :shelf_slope              => opts.shelf_slope,
-        :mask_bay_of_fundy        => opts.mask_bay_of_fundy,
         :atmospheric_source       => opts.atmospheric_source,
         :drag_formulation         => :garratt_1977,
-        :bulk_heat_flux           => true,
+        :bulk_heat_flux           => opts.bulk_heat_flux,
         :climatology              => false,
         :ocean_boundary_source    => opts.ocean_boundary_source,
         :hydrography_source       => opts.hydrography_source,

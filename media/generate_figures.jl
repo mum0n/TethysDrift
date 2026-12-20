@@ -1,7 +1,7 @@
 # generate_figures.jl
 # Demonstration figures for the TethysDrift manuscript:
 #   cfa_domains.png         - CFA boundary polygons from data/cfa*.dat
-#   connectivity_matrix.png - baseline inter-CFA transition probabilities
+#   connectivity_matrix.png - full-domain and viable-habitat inter-CFA P_ij
 #
 # The three contextual manuscript figures (seasonal cycles, regional
 # circulation, consolidated CFA areas) are static assets in media/ and are
@@ -66,32 +66,64 @@ Legend(fig[1, 2], [LineElement(color = color, linewidth = 3) for (_, _, color) i
 save(joinpath(MEDIA, "cfa_domains.png"), fig)
 
 # -----------------------------------------------------------------------------
-# Baseline connectivity matrix (Section 3.3)
+# Baseline connectivity matrices (Section 3.3)
 # -----------------------------------------------------------------------------
+# The matrices live in CSV snapshots rather than in this script: a second copy
+# typed into code silently contradicted the manuscript tables. Each file holds
+# a header row (source, destination names) and one row per source stratum.
 
-P = [
-    0.267 0.333 0.000 0.400;
-    0.046 0.759 0.083 0.111;
-    0.000 0.286 0.714 0.000;
-    0.111 0.153 0.028 0.708
-]
-strata = ["CFA North", "CFA South", "CFA 4X", "Outside"]
-
-fig2 = Figure(size = (760, 620), fontsize = 14)
-ax2 = Axis(
-    fig2[1, 1],
-    xticks = (1:4, strata), yticks = (1:4, strata),
-    xlabel = "Destination stratum", ylabel = "Source stratum",
-    title = "Baseline inter-CFA transition probabilities",
-    xticklabelrotation = pi / 8
-)
-hm = heatmap!(ax2, P, colormap = :viridis, colorrange = (0, 1))
-for i in 1:4, j in 1:4
-    text!(ax2, i, j; text = string(round(P[j, i], digits = 3)),
-          align = (:center, :center), color = P[j, i] > 0.5 ? :white : :black,
-          fontsize = 13)
+function read_connectivity(path)
+    isfile(path) || error("Missing connectivity matrix: $path")
+    rows = [strip(line) for line in readlines(path)
+            if !isempty(strip(line)) && !startswith(strip(line), "#")]
+    isempty(rows) && error("Empty connectivity matrix: $path")
+    header = split(popfirst!(rows), ',')
+    strata = String.(strip.(header[2:end]))
+    n = length(strata)
+    n > 0 || error("$path has no destination strata")
+    P = zeros(Float64, n, n)
+    for (i, row) in enumerate(rows)
+        i > n && error("$path has more source rows than strata")
+        cells = split(row, ',')
+        length(cells) == n + 1 || error(
+            "$path row $i has $(length(cells) - 1) values for $n strata")
+        P[i, :] .= parse.(Float64, strip.(cells[2:end]))
+        isapprox(sum(P[i, :]), 1.0; atol = 1e-3) || error(
+            "$path row $i sums to $(sum(P[i, :])), not 1")
+    end
+    return P, strata
 end
-Colorbar(fig2[1, 2], hm, label = "P(i -> j)")
+
+P_full, strata = read_connectivity(
+    joinpath(MEDIA, "connectivity_matrix_full_domain.csv"))
+P_viable, strata_viable = read_connectivity(
+    joinpath(MEDIA, "connectivity_matrix_viable_habitat.csv"))
+strata == strata_viable || error("The two connectivity snapshots name different strata")
+
+panels = [
+    ("Full-domain releases (n = 1200)", P_full),
+    ("Viable-habitat releases (HSI > 0, n = 695)", P_viable),
+]
+
+fig2 = Figure(size = (1180, 560), fontsize = 14)
+for (col, (title, P)) in enumerate(panels)
+    ax2 = Axis(
+        fig2[1, col],
+        xticks = (1:length(strata), strata), yticks = (1:length(strata), strata),
+        xlabel = "Destination stratum", ylabel = col == 1 ? "Source stratum" : "",
+        title = title, xticklabelrotation = pi / 8
+    )
+    # heatmap! maps z[i, j] to (x = i, y = j), while the matrix is indexed
+    # P[source, destination]. Transposing displays P[source, destination] at
+    # (x = destination, y = source), matching the axis labels and annotations.
+    hm = heatmap!(ax2, permutedims(P), colormap = :viridis, colorrange = (0, 1))
+    for i in 1:length(strata), j in 1:length(strata)
+        text!(ax2, i, j; text = string(round(P[j, i], digits = 3)),
+              align = (:center, :center),
+              color = P[j, i] > 0.5 ? :white : :black, fontsize = 12)
+    end
+    col == length(panels) && Colorbar(fig2[1, col + 1], hm, label = "P(i -> j)")
+end
 save(joinpath(MEDIA, "connectivity_matrix.png"), fig2)
 
 println("Wrote cfa_domains.png and connectivity_matrix.png to $MEDIA")

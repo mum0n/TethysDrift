@@ -61,17 +61,22 @@ function plot_molt_progression(
     times = [t / 86400.0 for t in trajs.times]
     n_t = length(times)
     n_p = size(trajs.lons, 1)
-    cm = trajs.cohort_molt_fraction          # 3 x n_t
+    cm = hasproperty(trajs, :cohort_molt_fraction) ? trajs.cohort_molt_fraction : nothing
     fig = Figure(size = (1400, 450), fontsize = 12)
     labels = ["Zoea I → Zoea II", "Zoea II → Megalopa", "Megalopa → Instar I"]
 
     # Panel 1: the fraction of the cohort that has completed each transition
-    ax1 = Axis(fig[1, 1], title = "Cohort transition fraction (completed)",
+    ax1 = Axis(fig[1, 1],
+               title = isnothing(cm) ? "No cohort transition record" :
+                       "Cohort transition fraction (completed)",
                xlabel = "Time (days)", ylabel = "Fraction of cohort completed",
                limits = (0, isempty(times) ? 1 : times[end], 0, 1))
-    for k in 1:3
-        size(cm, 1) >= k || break
-        lines!(ax1, times, cm[k, :], color = _STAGE_COLORS[k], linewidth = 2.5, label = labels[k])
+    if !isnothing(cm)
+        for k in 1:3
+            size(cm, 1) >= k || break
+            lines!(ax1, times, cm[k, :], color = _STAGE_COLORS[k], linewidth = 2.5,
+                   label = labels[k])
+        end
     end
     Legend(fig[1, 2], ax1; position = :rt)
 
@@ -228,24 +233,53 @@ function plot_survival_curves(
            color = :black, linewidth = 3, label = "cohort mean")
     Legend(fig[1, 2], ax1; position = :rt)
 
-    # Panel 2: final disposition of the cohort. Makie's barplot does not accept string
-    # categories in this version, so plot numeric positions and supply the labels as ticks.
+    # Panel 2: final disposition of the cohort. `settlement_status` records the terminal
+    # settlement outcome, not mortality: a larva that died in the water column keeps
+    # `:pelagic` and is distinguished by `alive`. The categories below are disjoint and
+    # sum to one, so no fate is relabelled as another.
     ax2 = Axis(fig[1, 3], title = "Final cohort disposition", ylabel = "Fraction of cohort")
     st = [trajs.settlement_status[p] for p in 1:n_p]
-    settled = count(==(:settled_successful), st) / n_p
-    dead = count(==(:dead), st) / n_p
-    pelagic = max(0.0, 1.0 - settled - dead)
-    vals = [settled, pelagic, dead]
-    barplot!(ax2, 1:3, vals, color = [:crimson, :steelblue, :grey40], width = 0.6)
-    ax2.xticks = (1:3, ["settled", "pelagic", "dead"])
+    alive = hasproperty(trajs, :alive) ? trajs.alive : fill(true, n_p)
+    # One category per particle, in priority order, so the fractions are disjoint
+    # and sum to one even when a status is missing (`:unknown`).
+    category = Vector{Symbol}(undef, n_p)
+    for p in 1:n_p
+        category[p] = if st[p] == :settled_successful
+            :settled
+        elseif st[p] == :settled_unsuitable
+            :unsuitable
+        elseif st[p] == :off_domain
+            :offdomain
+        elseif !alive[p]
+            :dead
+        elseif st[p] == :pelagic
+            :pelagic
+        else
+            :other
+        end
+    end
+    cat_order = [:settled, :unsuitable, :offdomain, :dead, :pelagic, :other]
+    vals = [count(==(c), category) / n_p for c in cat_order]
+    barplot!(ax2, 1:length(cat_order), vals,
+             color = [:crimson, :darkorange, :grey40, :black, :steelblue, :purple],
+             width = 0.6)
+    ax2.xticks = (1:length(cat_order),
+                  ["settled", "unsuitable", "off-domain", "dead", "pelagic", "unknown"])
 
-    # Panel 3: survival at each stage transition
-    ss = hasproperty(trajs, :stage_survival) ? collect(Float64, trajs.stage_survival) : Float64[]
-    has_ss = !isempty(ss) && all(x -> !isnan(x), ss)
+    # Panel 3: fraction of the cohort that has completed each transition. The
+    # per-particle `stage_survival` is not a per-transition quantity, so it cannot be
+    # drawn as one bar per transition; the cohort transition fractions can.
+    cm = hasproperty(trajs, :cohort_molt_fraction) ? trajs.cohort_molt_fraction : nothing
+    vals3 = (!isnothing(cm) && size(cm, 2) >= 1) ? Float64.(cm[:, end]) : Float64[]
     ax3 = Axis(fig[1, 4],
-               title = has_ss ? "Survival at stage transitions" : "No stage transitions recorded",
-               ylabel = "Mean survival at transition", limits = (0, 4, 0, 1.05))
-    has_ss && barplot!(ax3, 1:length(ss), ss, color = :darkorange, width = 0.6)
+               title = isempty(vals3) ? "No stage transitions recorded" :
+                       "Fraction of cohort completing each transition",
+               ylabel = "Completed fraction")
+    ylims!(ax3, 0, 1.05)
+    if !isempty(vals3)
+        barplot!(ax3, 1:length(vals3), vals3, color = :darkorange, width = 0.6)
+        ax3.xticks = (1:length(vals3), ["Z I→II", "II→M", "M→I"][1:length(vals3)])
+    end
 
     isnothing(output_path) || (mkpath(dirname(output_path)); save(output_path, fig))
     return fig

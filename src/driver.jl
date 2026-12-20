@@ -64,6 +64,20 @@ function resolve_hydro_model_path(opts::HydrodynamicOptions, default_filename::S
     end
 end
 
+"""
+    _shelf_rotation_deg(store) -> Float64
+
+The shelf-frame rotation recorded by the ocean run, or the Scotian Shelf
+default of 35 degrees when the store predates the attribute.
+"""
+function _shelf_rotation_deg(store)
+    if !isnothing(store) && hasproperty(store.dataset, :attrs) &&
+       haskey(store.dataset.attrs, "rotation_deg")
+        return Float64(store.dataset.attrs["rotation_deg"])
+    end
+    return 35.0
+end
+
 @inline function _bracket_axis(vals::Vector{Float64}, v::Float64, asc::Bool)
     n = length(vals)
     n <= 1 && return (1, 1, 0.0)
@@ -109,16 +123,19 @@ end
 
     # Near the seabed or coastline, deeper/land corners may be masked (NaN); renormalize
     # over the finite wet corners so near-bottom larvae sample the bottom-most wet layer.
+    # Only NaN corners are masks (solid seabed / dry cells). Infinities are
+    # corrupt values, so they are kept in the sum and propagate to the caller's
+    # non-finite check rather than being silently averaged away.
     acc = 0.0
     wsum = 0.0
-    if isfinite(v000); acc += w000 * v000; wsum += w000; end
-    if isfinite(v100); acc += w100 * v100; wsum += w100; end
-    if isfinite(v010); acc += w010 * v010; wsum += w010; end
-    if isfinite(v110); acc += w110 * v110; wsum += w110; end
-    if isfinite(v001); acc += w001 * v001; wsum += w001; end
-    if isfinite(v101); acc += w101 * v101; wsum += w101; end
-    if isfinite(v011); acc += w011 * v011; wsum += w011; end
-    if isfinite(v111); acc += w111 * v111; wsum += w111; end
+    if !isnan(v000); acc += w000 * v000; wsum += w000; end
+    if !isnan(v100); acc += w100 * v100; wsum += w100; end
+    if !isnan(v010); acc += w010 * v010; wsum += w010; end
+    if !isnan(v110); acc += w110 * v110; wsum += w110; end
+    if !isnan(v001); acc += w001 * v001; wsum += w001; end
+    if !isnan(v101); acc += w101 * v101; wsum += w101; end
+    if !isnan(v011); acc += w011 * v011; wsum += w011; end
+    if !isnan(v111); acc += w111 * v111; wsum += w111; end
     return wsum > 0.0 ? acc / wsum : NaN
 end
 
@@ -397,6 +414,11 @@ function _build_static_wet_mask(
     s0 = fw.s0
     nx, ny, _ = size(s0.u)
     k_surf = argmax(fw.z)
+    if !isnothing(bathy_elevation)
+        size(bathy_elevation) == (nx, ny) || error(
+            "bathy_elevation has size $(size(bathy_elevation)), expected $((nx, ny)) " *
+            "to match the hydrodynamic grid.")
+    end
     wet2d = BitMatrix(undef, nx, ny)
     @inbounds for j in 1:ny, i in 1:nx
         wet2d[i, j] = isfinite(s0.u[i, j, k_surf]) &&
@@ -494,9 +516,23 @@ function _build_static_wet_mask(
         lo = Float64(lon_q)
         la = Float64(lat_q)
         (lon_min <= lo <= lon_max && lat_min <= la <= lat_max) || return false
-        i0, i1, _ = _bracket_axis(lon, lo, lon_asc)
-        j0, j1, _ = _bracket_axis(lat, la, lat_asc)
+        i0, i1, sx = _bracket_axis(lon, lo, lon_asc)
+        j0, j1, sy = _bracket_axis(lat, la, lat_asc)
         @inbounds (wet2d[i0, j0] && wet2d[i1, j0] && wet2d[i0, j1] && wet2d[i1, j1]) || return false
+        if !isnothing(bathy_elevation)
+            # The wet mask is horizontal; without this test a particle can sit below
+            # the sea floor in a wet column. The seabed is bilinearly interpolated
+            # from the same grid the flow uses.
+            @inbounds zb00 = Float64(bathy_elevation[i0, j0])
+            @inbounds zb10 = Float64(bathy_elevation[i1, j0])
+            @inbounds zb01 = Float64(bathy_elevation[i0, j1])
+            @inbounds zb11 = Float64(bathy_elevation[i1, j1])
+            (isfinite(zb00) && isfinite(zb10) && isfinite(zb01) && isfinite(zb11)) ||
+                return false
+            zb = (1 - sx) * (1 - sy) * zb00 + sx * (1 - sy) * zb10 +
+                 (1 - sx) * sy * zb01 + sx * sy * zb11
+            Float64(z_q) >= zb - 1e-9 || return false
+        end
         if @inbounds (coastal2d[i0, j0] || coastal2d[i1, j0] || coastal2d[i0, j1] || coastal2d[i1, j1])
             for cp in closed_polys
                 if cp.min_x <= lo <= cp.max_x && cp.min_y <= la <= cp.max_y &&
@@ -533,6 +569,11 @@ function build_flow_from_store(store::HydrodynamicStore;
     nt = length(valid_idx)
     keep = (max_snapshots <= 0 || nt <= max_snapshots) ? valid_idx :
            valid_idx[sort(unique(round.(Int, range(1, stop = nt, length = max(2, max_snapshots)))))]
+    if length(keep) < nt
+        @warn "max_flow_snapshots = $(max_snapshots) decimates the hydrodynamic time " *
+              "axis from $(nt) to $(length(keep)) snapshots; interpolation between " *
+              "retained snapshots is correspondingly coarser."
+    end
     tsel = Float64.(t[keep])
 
     lon = Float64.(collect(store.axes.lon))
@@ -612,10 +653,16 @@ function run_segment_tracking(; opts::HydrodynamicOptions = HydrodynamicOptions(
             error("--track-only needs a realized simulation to track through; none is at " *
                   "$(location) ($(sprint(showerror, err))). Run TethysFlowRun.jl --hydro-only " *
                   "first, or pass --hydro-file=<store>.")
+        elseif opts.allow_analytical_fallback
+            @warn "No Tethys store at $(location) ($(sprint(showerror, err))); " *
+                  "falling back to the analytical shelf jet because allow_analytical_fallback " *
+                  "is set -- results will NOT reflect the simulation."
+            nothing
+        else
+            error("Tracking needs the realized ocean simulation, but no Tethys store could " *
+                  "be opened at $(location): $(sprint(showerror, err)). Pass --hydro-file=PATH, " *
+                  "or set allow_analytical_fallback to use the synthetic jet deliberately.")
         end
-        @warn "No Tethys store at $(location) ($(sprint(showerror, err))); " *
-              "the analytical shelf jet will stand in."
-        nothing
     end
 
     # Spawning area: the CFA boundaries if present, else the realized simulation's own domain
@@ -697,7 +744,8 @@ function run_segment_tracking(; opts::HydrodynamicOptions = HydrodynamicOptions(
     hydro_t0 = hydro_span[1]
     edge_margin_km = max(25.0, Float64(opts.buffer_km))
     domain_interior_fn = if !isnothing(flow_interpolator) && !isnothing(store)
-        _build_domain_interior_fn(flow_interpolator; margin_km = edge_margin_km, rot_deg = 35.0)
+        _build_domain_interior_fn(flow_interpolator; margin_km = edge_margin_km,
+                                  rot_deg = _shelf_rotation_deg(store))
     else
         nothing
     end
@@ -812,8 +860,8 @@ function run_segment_tracking(; opts::HydrodynamicOptions = HydrodynamicOptions(
     # at least half an annual cycle.
     release_times = if track_horizon >= 180.0 * 86400.0
         base_date = Dates.Date(2019, 12, 1)  # Default Dec 1, 2019 origin matching scotian_shelf.toml
-        if !isnothing(store) && hasproperty(store, :attrs)
-            iso_str = get(store.attrs, "time_origin_iso", "")
+        if !isnothing(store) && hasproperty(store.dataset, :attrs)
+            iso_str = get(store.dataset.attrs, "time_origin_iso", "")
             if !isempty(string(iso_str))
                 try
                     base_date = Dates.Date(first(split(string(iso_str), "T")))
@@ -886,6 +934,7 @@ function run_segment_tracking(; opts::HydrodynamicOptions = HydrodynamicOptions(
         zoea2_depth_factor = opts.zoea2_depth_factor,
         megalopa_swim_factor = opts.megalopa_swim_factor,
         enable_bbl = true,
+        enable_dvm = opts.enable_dvm,
         enable_sinking = true,
         enable_initial_ascent = opts.enable_initial_ascent,
         ascent_speed = opts.ascent_speed,
@@ -944,7 +993,9 @@ function run_segment_tracking(; opts::HydrodynamicOptions = HydrodynamicOptions(
         try
             isdir(default_cp) && rm(default_cp; recursive = true, force = true)
             cp(track_checkpoint, default_cp; force = true)
-        catch
+        catch err
+            @warn "Could not refresh the untagged checkpoint fallback at $(default_cp): " *
+                  "$(sprint(showerror, err)). The tagged checkpoint is intact."
         end
     end
 
@@ -1091,7 +1142,32 @@ function run_segment_metrics(;
         config = active_config
     )
 
-# 7. Archive simulation run, trajectories, metrics & connectivity in Zarr
+    # 7. Archive simulation run, trajectories, metrics & connectivity in Zarr.
+    # The summary metrics must be finite: the run record is JSON, and JSON has no
+    # NaN. A metric that cannot be computed is reported and written as 0.0 rather
+    # than silently omitted.
+    settled_idx = findall(s -> s in (:settled_successful, :settled_unsuitable),
+                          target_trajs.settlement_status)
+    settled_ages = isempty(settled_idx) ? Float64[] :
+                   filter(isfinite, Float64.(target_trajs.settlement_age[settled_idx]))
+    mean_pld_days = isempty(settled_ages) ? 0.0 : Statistics.mean(settled_ages) / 86400.0
+    settled_disp = Float64[]
+    for p in settled_idx
+        lon0, lat0 = target_trajs.lons[p, 1], target_trajs.lats[p, 1]
+        lon1, lat1 = target_trajs.lons[p, end], target_trajs.lats[p, end]
+        (isfinite(lon0) && isfinite(lat0) && isfinite(lon1) && isfinite(lat1)) || continue
+        dx = (lon1 - lon0) * 111.320 * cosd(0.5 * (lat1 + lat0))
+        dy = (lat1 - lat0) * 111.132
+        push!(settled_disp, hypot(dx, dy))
+    end
+    mean_dispersal_distance_km = isempty(settled_disp) ? 0.0 : Statistics.mean(settled_disp)
+    thermal_fracs = filter(isfinite, vec(therm_metrics.thermal_mortality_fraction))
+    thermal_mortality_rate = isempty(thermal_fracs) ? 0.0 : Statistics.mean(thermal_fracs)
+    if isempty(settled_ages) || isempty(settled_disp) || isempty(thermal_fracs)
+        @warn "Some run summary metrics are unavailable (no finite settled ages, " *
+              "displacements or thermal grid); 0.0 is archived for them."
+    end
+
     if opts.enable_zarr
         try
             println("Archiving simulation run and metrics to Zarr -> $(opts.zarr_path)...")
@@ -1104,10 +1180,13 @@ function run_segment_metrics(;
                     opts;
                     trajectories = target_trajs,
                     metrics = (
-                        mean_exposure_temperature = let vals = filter(!isnan, vec(therm_metrics.mean_exposure_temperature))
+                        mean_pld_days = mean_pld_days,
+                        mean_dispersal_distance_km = mean_dispersal_distance_km,
+                        thermal_mortality_rate = thermal_mortality_rate,
+                        mean_exposure_temperature = let vals = filter(isfinite, vec(therm_metrics.mean_exposure_temperature))
                             isempty(vals) ? 0.0 : Statistics.mean(vals)
                         end,
-                        mean_degree_days = let vals = filter(!isnan, vec(therm_metrics.mean_degree_days))
+                        mean_degree_days = let vals = filter(isfinite, vec(therm_metrics.mean_degree_days))
                             isempty(vals) ? 0.0 : Statistics.mean(vals)
                         end,
                         settlement_success_rate = count(==(:settled_successful), target_trajs.settlement_status) /
@@ -1220,7 +1299,7 @@ function _trajectories_from_checkpoint(saved)
         stages = Symbol.(saved["stages"]),
         alive = Bool.(saved["alive"]),
         settlement_status = Symbol.(saved["settlement_status"]),
-        settlement_age = _ck_or(saved, "settlement_age", fill(t_end, n_p)),
+        settlement_age = _ck_or(saved, "settlement_age", fill(NaN, n_p)),
         stage_survival = _ck_or(saved, "stage_survival", fill(1.0, n_p)),
         ascent_duration = _ck_or(saved, "ascent_duration", fill(0.0, n_p)),
         cohort_molt_fraction = _ck_or(saved, "cohort_molt_fraction", nothing),
@@ -1386,8 +1465,18 @@ function run_segment_visualize(;
     # Bathymetry for the background contours. Open the configured hydrodynamic store if
     # present so `_larval_bathymetry` reads the store's own `bottom_height` relief first.
     hydro_location = resolve_hydro_model_path(opts, "hydrodynamics.zarr")[1]
-    hydro_store = isdir(hydro_location) ?
-        (try open_hydrodynamics(hydro_location) catch; nothing end) : nothing
+    hydro_store = if isdir(hydro_location)
+        try
+            open_hydrodynamics(hydro_location)
+        catch err
+            @warn "Could not open the hydrodynamic store at $(hydro_location) for the " *
+                  "figures ($(sprint(showerror, err))); bathymetry and coastline fall " *
+                  "back to the configured Tethys products."
+            nothing
+        end
+    else
+        nothing
+    end
     bathy_data = _larval_bathymetry(opts, hydro_store)
 
     viz_coast = _resolve_drift_coastline(opts, hydro_store)
@@ -1395,7 +1484,11 @@ function run_segment_visualize(;
     lon_b = range(opts.domain_lon[1], opts.domain_lon[2], length = opts.grid_size[1])
     lat_b = range(opts.domain_lat[1], opts.domain_lat[2], length = opts.grid_size[2])
 
-    map_rot_deg = 35.0
+    map_rot_deg = _shelf_rotation_deg(hydro_store)
+    run_title = isempty(strip(opts.title)) ? "Snow Crab Larval Dispersal" : String(opts.title)
+    # Prefix the configured title onto every larval diagnostic; with no configured
+    # title each panel keeps its own default.
+    panel_title(suffix) = isempty(strip(opts.title)) ? suffix : "$(opts.title) - $(suffix)"
 
     # 1. 2D Particle Trajectories Map
     fig1_path = joinpath(opts.output_dir, "larval_trajectories.png")
@@ -1407,7 +1500,7 @@ function run_segment_visualize(;
         strata = cfa_polys,
         coastline = viz_coast,
         rotation_deg = map_rot_deg,
-        title = "Snow Crab Larval Dispersal",
+        title = run_title,
         output_path = fig1_path
     )
 
@@ -1417,7 +1510,7 @@ function run_segment_visualize(;
     plot_vertical_migration_profiles(
         target_trajs,
         sample_indices = 1:min(5, size(target_trajs.depths, 1)),
-        title = "Larval Diel Vertical Migration (DVM) Profiles",
+        title = panel_title("Diel Vertical Migration (DVM) Depth Profiles"),
         output_path = fig2_path
     )
 
@@ -1426,9 +1519,11 @@ function run_segment_visualize(;
     println("Rendering 2D settlement density distribution -> $(fig3_path)...")
     plot_larval_dispersal_density(
         target_trajs,
+        lon_bins = lon_b,
+        lat_bins = lat_b,
         coastline = viz_coast,
         rotation_deg = map_rot_deg,
-        title = "Snow Crab Nursery Settlement Density (%)",
+        title = panel_title("Nursery Settlement Density (%)"),
         output_path = fig3_path
     )
 
@@ -1440,6 +1535,7 @@ function run_segment_visualize(;
         emp_mov;
         coastline = viz_coast,
         rotation_deg = map_rot_deg,
+        title = panel_title("Empirical Advection & Turbulent Diffusivity"),
         output_path = fig4_path
     )
 
@@ -1457,7 +1553,9 @@ function run_segment_visualize(;
         ]
     end
     conn = compute_empirical_connectivity(target_trajs, strata_definitions = cfa_defs)
-    plot_connectivity_matrix(conn, output_path = fig5_path)
+    plot_connectivity_matrix(conn;
+        title = panel_title("Transition Probabilities (Full-Domain)"),
+        output_path = fig5_path)
 
     fig5b_path = joinpath(opts.output_dir, "regional_connectivity_matrix_viable_habitat.png")
     viable_trajs_viz = filter_viable_habitat_trajectories(
@@ -1470,7 +1568,9 @@ function run_segment_visualize(;
     if size(viable_trajs_viz.lons, 1) > 0
         println("Rendering viable-habitat connectivity matrix -> $(fig5b_path) (n = $(size(viable_trajs_viz.lons, 1)))...")
         conn_viable_viz = compute_empirical_connectivity(viable_trajs_viz, strata_definitions = cfa_defs)
-        plot_connectivity_matrix(conn_viable_viz, output_path = fig5b_path)
+        plot_connectivity_matrix(conn_viable_viz;
+            title = panel_title("Transition Probabilities (Viable Habitat)"),
+            output_path = fig5b_path)
     end
 
     # 6. Thermal Exposure Map
@@ -1481,6 +1581,7 @@ function run_segment_visualize(;
         therm_metrics;
         coastline = viz_coast,
         rotation_deg = map_rot_deg,
+        title = panel_title("Thermal Exposure & Degree-Days"),
         output_path = fig6_path
     )
 
@@ -1492,6 +1593,7 @@ function run_segment_visualize(;
         rec_metrics;
         coastline = viz_coast,
         rotation_deg = map_rot_deg,
+        title = panel_title("Recruitment & Retention Summary"),
         output_path = fig7_path
     )
 
@@ -1501,12 +1603,22 @@ function run_segment_visualize(;
     fig_molt_path = joinpath(opts.output_dir, "molt_progression.png")
     fig_dd_path = joinpath(opts.output_dir, "degree_day_growth.png")
     fig_surv_path = joinpath(opts.output_dir, "survival_curves.png")
-    println("Rendering molt progression -> $(fig_molt_path)...")
-    plot_molt_progression(target_trajs, output_path = fig_molt_path)
+    if opts.enable_molting
+        println("Rendering molt progression -> $(fig_molt_path)...")
+        plot_molt_progression(target_trajs;
+            title = panel_title("Stage Progression"),
+            output_path = fig_molt_path)
+    else
+        println("Skipping molt progression (molting disabled).")
+    end
     println("Rendering degree-day growth -> $(fig_dd_path)...")
-    plot_degree_day_growth(target_trajs, output_path = fig_dd_path)
+    plot_degree_day_growth(target_trajs;
+        title = panel_title("Degree-Day Accumulation Within Stage"),
+        output_path = fig_dd_path)
     println("Rendering survival curves -> $(fig_surv_path)...")
-    plot_survival_curves(target_trajs, output_path = fig_surv_path)
+    plot_survival_curves(target_trajs;
+        title = panel_title("Survival, Settlement and Stage-Transition Mortality"),
+        output_path = fig_surv_path)
 
     # 8. Hydrodynamic Model Eulerian Advection & Tracers Figures
     fig8_path = joinpath(opts.output_dir, "hydrodynamic_advection.png")
@@ -1630,54 +1742,15 @@ function run_segment_visualize(;
     end
 
 
-    # 9. Hydrodynamic Field & Dashboard Animation (Oceananigans / CairoMakie)
+    # 9. Hydrodynamic Field & Dashboard Animation
+    # The animation renderer belongs to TethysFlow; the two functions named here were
+    # error stubs, so enabling the option always ended in a crash. Fail with a message
+    # that says where the feature lives instead.
     anim_file_path = nothing
     if opts.animate_hydro
-        anim_fmt = lowercase(opts.anim_format) == "gif" ? "gif" : "mp4"
-        hydro_source = if !isnothing(active_hydro)
-            active_hydro
-        else
-            default_store = "hydrodynamics.zarr"
-            resolved_store, _ = resolve_hydro_model_path(opts, default_store)
-            ispath(resolved_store) ? resolved_store : nothing
-        end
-
-        anim_file_path = if !isempty(strip(opts.anim_output_path))
-            opts.anim_output_path
-        elseif opts.anim_variable == :dashboard
-            joinpath(opts.output_dir, "hydrodynamic_dashboard_animation.$(anim_fmt)")
-        else
-            joinpath(opts.output_dir, "hydrodynamic_$(opts.anim_variable)_animation.$(anim_fmt)")
-        end
-
-        if opts.anim_variable == :dashboard
-            println("Rendering animated hydrodynamic dashboard -> $(anim_file_path)...")
-            animate_hydrodynamic_dashboard(
-                hydro_source;
-                depth = opts.anim_depth,
-                trajectories = target_trajs,
-                bathymetry_data = bathy_data,
-                output_path = anim_file_path,
-                framerate = opts.anim_fps,
-                show_trajectories = opts.anim_overlay_particles,
-                domain_lon = opts.domain_lon,
-                domain_lat = opts.domain_lat
-            )
-        else
-            println("Rendering animated hydrodynamic $(opts.anim_variable) field -> $(anim_file_path)...")
-            animate_hydrodynamic_field(
-                hydro_source;
-                variable = opts.anim_variable,
-                depth = opts.anim_depth,
-                trajectories = target_trajs,
-                bathymetry_data = bathy_data,
-                output_path = anim_file_path,
-                framerate = opts.anim_fps,
-                show_trajectories = opts.anim_overlay_particles,
-                domain_lon = opts.domain_lon,
-                domain_lat = opts.domain_lat
-            )
-        end
+        error("animate_hydro is not available in TethysDrift: hydrodynamic animations " *
+              "are produced by TethysFlow. Set [visualization] animate_hydro = false, " *
+              "or render the animation from TethysFlow.")
     end
 
     # 9. Query Archived Runs from Zarr for Cross-Run Comparison & Multi-Layer Interactive Map
@@ -1689,24 +1762,47 @@ function run_segment_visualize(;
                 runs_df = list_simulation_runs(db)
                 for r in eachrow(runs_df)
                     r_id = string(r.run_id)
-                    try
-                        r_trajs = load_trajectories_namedtuple(db, r_id)
-                        r_disp = try load_gridded_dispersal(db, r_id) catch; nothing end
-                        r_conn = try load_connectivity_matrix(db, r_id) catch; nothing end
-                        r_hydro = try load_hydrodynamic_field(db, r_id) catch; nothing end
-                        runs_bundle[r_id] = (
-                            trajectories = r_trajs,
-                            gridded_dispersal = r_disp,
-                            connectivity = r_conn,
-                            hydrodynamics = r_hydro
-                        )
-                    catch
+                    r_trajs = try
+                        load_trajectories_namedtuple(db, r_id)
+                    catch err
+                        @warn "Skipping archived run $(r_id): could not load trajectories " *
+                              "($(sprint(showerror, err)))."
+                        continue
                     end
+                    r_disp = try
+                        load_gridded_dispersal(db, r_id)
+                    catch err
+                        @warn "Run $(r_id): gridded dispersal unavailable " *
+                              "($(sprint(showerror, err)))."
+                        nothing
+                    end
+                    r_conn = try
+                        load_connectivity_matrix(db, r_id)
+                    catch err
+                        @warn "Run $(r_id): connectivity unavailable " *
+                              "($(sprint(showerror, err)))."
+                        nothing
+                    end
+                    r_hydro = try
+                        load_hydrodynamic_field(db, r_id)
+                    catch err
+                        @warn "Run $(r_id): hydrodynamic field unavailable " *
+                              "($(sprint(showerror, err)))."
+                        nothing
+                    end
+                    runs_bundle[r_id] = (
+                        trajectories = r_trajs,
+                        gridded_dispersal = r_disp,
+                        connectivity = r_conn,
+                        hydrodynamics = r_hydro
+                    )
                 end
             finally
                 close_storage(db)
             end
-        catch
+        catch err
+            @warn "Could not read archived runs from $(opts.zarr_path): " *
+                  "$(sprint(showerror, err))."
         end
     end
 
@@ -1739,7 +1835,7 @@ function run_segment_visualize(;
 
     compare_run_dispersal(
         run_comp,
-        title = "Snow Crab Larval Dispersal Across Archived Runs",
+        title = panel_title("Larval Dispersal Across Archived Runs"),
         output_path = fig10_path
     )
 
@@ -1747,8 +1843,8 @@ function run_segment_visualize(;
     html_path = joinpath(opts.output_dir, "interactive_larval_tracks.html")
     if opts.interactive_map
         base_date = Dates.Date(2019, 12, 1)
-        if !isnothing(hydro_store) && hasproperty(hydro_store, :attrs)
-            iso_str = get(hydro_store.attrs, "time_origin_iso", "")
+        if !isnothing(hydro_store) && hasproperty(hydro_store.dataset, :attrs)
+            iso_str = get(hydro_store.dataset.attrs, "time_origin_iso", "")
             if !isempty(string(iso_str))
                 try
                     base_date = Dates.Date(first(split(string(iso_str), "T")))
@@ -1764,7 +1860,7 @@ function run_segment_visualize(;
         export_interactive_tracks_html(
             html_path;
             runs_data = runs_bundle,
-            title = "Scotian Shelf Snow Crab Larval Dispersal Trajectories",
+            title = run_title,
             start_date_iso = start_date_iso,
             max_points_per_track = 550
         )
