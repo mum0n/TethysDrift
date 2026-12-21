@@ -14,11 +14,9 @@ using
     Interpolations,
     Dates,
     Downloads,
-    Tethys,
-    TethysBathy,
-    TethysClimateData
+    Tethys
 
-using TethysClimateData: available_data, DataSource
+using Tethys: TethysBathy, TethysClimateData, available_data, DataSource
 
 include("data/manifest.jl")
 using .Manifest

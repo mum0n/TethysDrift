@@ -70,19 +70,12 @@ package's results directory and `ocean_model` is the realized ocean store
 ## Shared lakehouse configuration
 
 `TethysDrift` resolves lakehouse directories via `Tethys.lakehouse_dir(...)`.
-Precedence:
+There is a single source of truth: the sibling workspace directory
+`projects/lakehouse` relative to the Tethys package. Environment variables,
+`LocalPreferences.toml` and user config files are deliberately not consulted.
 
-- `ENV["TETHYS_LAKEHOUSE"]` or `ENV["GEODATA_LAKEHOUSE"]` (global override);
-- `LocalPreferences.toml` (`[Tethys] lakehouse_dir`);
-- `~/.tethys/storage.toml` or `~/.geodata/storage.toml` (`[storage] store_root`);
-- proximity fallback (`projects/lakehouse/`).
-
-To configure it persistently:
-
-```julia
-using Tethys
-Tethys.set_lakehouse_dir!("/path/to/shared/lakehouse")
-```
+A package that needs its data elsewhere declares it in its own
+`default_storage.toml`; `TethysDrift` itself has no such override.
 
 ## Results
 
