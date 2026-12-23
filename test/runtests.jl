@@ -2,10 +2,8 @@
 # TethysDrift Comprehensive Test Suite Orchestrator
 # ==============================================================================
 
-import Pkg
-
-const RUNNING_UNDER_PKG_TEST = basename(dirname(Base.active_project())) == "test"
-if !RUNNING_UNDER_PKG_TEST
+if Base.find_package("TethysDrift") === nothing
+    @eval import Pkg
     Pkg.activate(joinpath(@__DIR__, ".."); io = devnull)
     Pkg.instantiate(; io = devnull)
 end
