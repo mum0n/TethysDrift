@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Scotian Shelf Snow Crab Larval Dispersal Trajectories</title>
+    <title>Snow Crab (Chionoecetes opilio) Larval Dispersal &amp; Connectivity</title>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -886,7 +886,8 @@
 
         function isHabitatIncluded(p) {
             if (habitatFilter === "all") return true;
-            const h = (p.release_hsi !== undefined && p.release_hsi !== null) ? p.release_hsi : 1.0;
+            // A missing HSI is unknown habitat, not optimal habitat.
+            const h = (p.release_hsi !== undefined && p.release_hsi !== null) ? p.release_hsi : 0.0;
             if (habitatFilter === "viable") return h > 0.0;
             if (habitatFilter === "optimal") return h >= 0.5;
             return true;
@@ -927,14 +928,14 @@
             if (colorMode === "stage") return STAGE_COLORS[p.stages[step]] || "#38bdf8";
             if (colorMode === "depth") {
                 const d = p.depths[step];
-                return d !== null ? lerpColorStops(Math.abs(d) / 200.0, DEPTH_STOPS) : "#64748b";
+                return d !== null ? lerpColorStops(Math.abs(d) / 500.0, DEPTH_STOPS) : "#64748b";
             }
             if (colorMode === "temp") {
                 const v = p.temps[step];
-                return v !== null ? lerpColorStops(v / 12.0, TEMP_STOPS) : "#64748b";
+                return v !== null ? lerpColorStops(v / 23.0, TEMP_STOPS) : "#64748b";
             }
             const dd = p.dds[step];
-            return dd !== null ? lerpColorStops(dd / 270.0, DD_STOPS) : "#64748b";
+            return dd !== null ? lerpColorStops(dd / 630.0, DD_STOPS) : "#64748b";
         }
 
         function updateLegend(title, unit, minV, maxV, gradientCss) {
@@ -955,11 +956,11 @@
                 document.getElementById('legend-gradient-wrap').style.display = 'none';
                 document.getElementById('legend-swatches').style.display = 'grid';
             } else if (mode === "depth") {
-                updateLegend("Drift Depth", "m", "0.0", "200.0", "linear-gradient(to right, #38bdf8, #1e3a8a)");
+                updateLegend("Drift Depth", "m", "0.0", "500.0", "linear-gradient(to right, #38bdf8, #1e3a8a)");
             } else if (mode === "temp") {
-                updateLegend("Ambient Temperature", "°C", "0.0", "12.0", "linear-gradient(to right, #38bdf8, #10b981, #f59e0b, #ef4444)");
+                updateLegend("Ambient Temperature", "°C", "0.0", "23.0", "linear-gradient(to right, #38bdf8, #10b981, #f59e0b, #ef4444)");
             } else {
-                updateLegend("Degree-Days", "DD", "0.0", "270.0", "linear-gradient(to right, #38bdf8, #a855f7, #f97316)");
+                updateLegend("Degree-Days", "DD", "0.0", "630.0", "linear-gradient(to right, #38bdf8, #a855f7, #f97316)");
             }
         }
 
