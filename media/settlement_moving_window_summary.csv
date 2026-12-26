@@ -1,0 +1,12 @@
+# Moving-window spatial settlement rate summary by CFA polygon.
+# Source: lakehouse/TethysDrift/snowcrab/larval_trajectories.zarr (n = 1200, settled_successful = 496).
+radius_km,area_km2,cfa,grid_n,settled_median,settled_mean,settled_p90,settled_max,released_median,released_mean,ratio_median,ratio_mean
+40.0,5027,CFA North,271,9.00,8.54,14.00,17,11.00,10.86,0.625,0.887
+40.0,5027,CFA South,2090,2.00,4.48,12.00,21,13.00,12.02,0.333,0.403
+40.0,5027,CFA 4X,1020,0.00,2.11,7.00,22,10.00,11.05,0.071,0.194
+45.0,6362,CFA North,271,12.00,10.84,18.00,20,14.00,13.87,0.694,0.945
+45.0,6362,CFA South,2090,4.00,5.66,15.00,25,16.00,15.20,0.333,0.415
+45.0,6362,CFA 4X,1020,0.00,2.64,9.00,24,13.00,13.91,0.091,0.193
+50.0,7854,CFA North,271,15.00,13.52,20.00,24,18.00,17.30,0.778,1.123
+50.0,7854,CFA South,2090,5.00,6.95,18.00,28,19.00,18.68,0.344,0.442
+50.0,7854,CFA 4X,1020,1.00,3.28,11.00,24,16.00,17.03,0.100,0.206

@@ -609,6 +609,8 @@ function load_cfa_polygons(
     intersect_coastline::Bool = false
 )
     search_dirs = String[String(dir_path)]
+    lake_data = normpath(joinpath(@__DIR__, "..", "..", "..", "lakehouse", "TethysDrift", "data"))
+    lake_data != String(dir_path) && push!(search_dirs, lake_data)
     pkg_data = normpath(joinpath(@__DIR__, "..", "..", "data"))
     pkg_data != String(dir_path) && push!(search_dirs, pkg_data)
 

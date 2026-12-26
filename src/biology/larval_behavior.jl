@@ -15,17 +15,17 @@ using Distributions: quantile, Normal, Beta, cdf, LogNormal, Poisson
 # ==============================================================================
 # Pelagic development and mortality: the canonical numbers
 #
-# These are the sibling IBM's (GeoIBM's) parameters for the same species,
+# These are the sibling IBM's (TethysBio's) parameters for the same species,
 # *Chionoecetes opilio*, and they carry the same names, because the two packages model
 # the same animal and a parameter that means one thing in one and another thing in the
-# other is a trap. Where GeoIBM's name is used, the semantics are GeoIBM's too.
+# other is a trap. Where TethysBio's name is used, the semantics are TethysBio's too.
 #
-# The stage index is GeoIBM's: 0 is the egg, 1 zoea I, 2 zoea II, 3 the megalopa. The
+# The stage index is TethysBio's: 0 is the egg, 1 zoea I, 2 zoea II, 3 the megalopa. The
 # pelagic stages this package models are 1, 2 and 3; the egg is index 0 and is never
 # used, but it is kept in the vectors so the two packages' parameters can be compared
 # entry by entry.
 #
-# The two development gates are GeoIBM's, and both are active:
+# The two development gates are TethysBio's, and both are active:
 #
 #   * the CALENDAR gate, `intermolt_days_larval`: no ecdysis before the shortest stage
 #     anyone has observed -- 36 days for the zoeae, 42 for the megalopa;
@@ -104,7 +104,7 @@ const HATCH_WINDOW_START_DOY = 1.0     # Jan 1
 const HATCH_WINDOW_END_DOY   = 120.0   # Apr 30
 const HATCH_PEAK_REF_DOY     = 60.0    # Mar 1 modal hatch day at T_ref = 3.0 °C
 const HATCH_SD_DAYS          = 20.0    # Seasonal spread within the Jan-Apr window (days)
-const HATCH_ARRHENIUS_EA_EV  = 0.55    # Ectotherm embryonic activation energy (eV; Q10 ≈ 2.34)
+const HATCH_ARRHENIUS_EA_EV  = 0.55    # Ectotherm embryonic activation energy (eV; Q10 ≈ 2.24)
 const HATCH_TEMP_REF_C       = 3.0     # Reference Scotian Shelf bottom temperature (°C)
 const BOLTZMANN_EV_PER_K     = 8.617333262e-5
 
@@ -117,7 +117,7 @@ Dimensionless Arrhenius developmental rate factor relative to `T_ref_C`:
 
 Values exceed 1.0 in warmer water (earlier hatching) and fall below 1.0 in colder water
 (later hatching), remaining smooth and strictly positive across sub-zero seawater
-temperatures. Default `Ea_eV = 0.55` eV corresponds to `Q10 ≈ 2.34` at 3 °C.
+temperatures. Default `Ea_eV = 0.55` eV corresponds to `Q10 ≈ 2.24` at 3 °C.
 """
 @inline function arrhenius_hatch_rate(
     T_celsius::Real;
@@ -2720,8 +2720,8 @@ larva has been in its stage longer than the maximum viable intermolt duration.
 - `Float64`: Instantaneous daily mortality rate in \$\\text{day}^{-1}\$.
 
 # References
-- Ouellet, H., & Sainte-Marie, B. (2018). *Journal of Experimental Marine Biology and
-  Ecology*, 476, 84-91.
+- Ouellet, P., & Sainte-Marie, B. (2018). *ICES Journal of Marine Science*, 75(2),
+  773-784.
 """
 function larval_thermal_mortality_rate(
     temperature_celsius::Real;

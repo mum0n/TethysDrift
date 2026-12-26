@@ -12,9 +12,10 @@
 
 using CairoMakie
 using DelimitedFiles
+using Printf
 
 const MEDIA = @__DIR__
-const DATA = joinpath(dirname(MEDIA), "data")
+const DATA = joinpath(dirname(dirname(MEDIA)), "lakehouse", "TethysDrift", "data")
 
 # -----------------------------------------------------------------------------
 # Verify the static contextual figures
@@ -24,6 +25,8 @@ required_assets = [
     "snowcrab_seasonal_cycles.png",
     "nw_atlantic_maritimes_circulation.png",
     "maritimes_consolidated_circulation_areas.png",
+    "settlement_moving_window.png",
+    "settlement_distance_direction.png",
 ]
 for asset in required_assets
     path = joinpath(MEDIA, asset)
@@ -102,7 +105,7 @@ strata == strata_viable || error("The two connectivity snapshots name different 
 
 panels = [
     ("Full-domain releases (n = 1200)", P_full),
-    ("Viable-habitat releases (HSI > 0, n = 695)", P_viable),
+    ("Viable-habitat releases (HSI > 0, n = 716)", P_viable),
 ]
 
 fig2 = Figure(size = (1180, 560), fontsize = 14)
@@ -118,9 +121,9 @@ for (col, (title, P)) in enumerate(panels)
     # (x = destination, y = source), matching the axis labels and annotations.
     hm = heatmap!(ax2, permutedims(P), colormap = :viridis, colorrange = (0, 1))
     for i in 1:length(strata), j in 1:length(strata)
-        text!(ax2, i, j; text = string(round(P[j, i], digits = 3)),
+        text!(ax2, i, j; text = @sprintf("%.3f", P[j, i]),
               align = (:center, :center),
-              color = P[j, i] > 0.5 ? :white : :black, fontsize = 12)
+              color = P[j, i] > 0.5 ? :black : :white, fontsize = 12)
     end
     col == length(panels) && Colorbar(fig2[1, col + 1], hm, label = "P(i -> j)")
 end

@@ -51,12 +51,12 @@ checkpoint_cleanup = true     # Automatically purge older intermediate checkpoin
 run_id = ""                   # Unique run identifier tag
 
 [domain]
-# Domain bounds and release buffer matching TethysFlow's `scotian_shelf.toml`.
-lon_min = -71.0               # Western domain boundary (°E)
-lon_max = -53.0               # Eastern domain boundary (°E)
-lat_min = 38.5                # Southern domain boundary (°N)
-lat_max = 50.0                # Northern domain boundary (°N)
-z_min = -400.0                # Maximum modeled depth (m, negative down)
+# Domain bounds matching TethysFlow's `scotian_shelf.toml`.
+lon_min = -72.0               # Western domain boundary (°E)
+lon_max = -51.5               # Eastern domain boundary (°E)
+lat_min = 39.0                # Southern domain boundary (°N)
+lat_max = 52.5                # Northern domain boundary (°N)
+z_min = -500.0                # Maximum modeled depth (m, negative down)
 z_max = 0.0                   # Free surface elevation (m)
 buffer_km = 50.0              # Release buffer margin around domain / strata (km)
 
@@ -101,7 +101,7 @@ megalopa_swim_factor = 1.0    # Swimming speed multiplier for Megalopa
 [molting_and_settlement]
 # Degree-day phenology and benthic nursery settlement criteria.
 #
-# The parameter names are the sibling IBM's (GeoIBM's); the stage index is GeoIBM's
+# The parameter names are the sibling IBM's (TethysBio's); the stage index is TethysBio's
 # too: 0 is the egg, 1 zoea I, 2 zoea II, 3 the megalopa.
 enable_molting = true         # Track degree-day accumulation and ecdysis
 temp_base_degreedays = -1.5   # Physiological base temperature for degree-days (°C)

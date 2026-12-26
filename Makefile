@@ -2,7 +2,7 @@
 # TethysDrift manuscript build and simulation drivers
 #
 #   make              regenerate figures and build TethysDrift.pdf
-#   make figures      regenerate the demonstration figures in media/
+#   make figures      regenerate cfa_domains.png & connectivity_matrix.png (verifies other PNGs)
 #   make pdf          build TethysDrift.pdf
 #   make html         build a standalone HTML version
 #   make docx         build a Word version
@@ -56,7 +56,7 @@ GH_PAGES_DIR    ?= .gh-pages
 PAGES_BRANCH    ?= gh-pages
 
 PANDOC_COMMON = --from=markdown+tex_math_dollars+tex_math_single_backslash --citeproc --bibliography=$(BIB)
-PANDOC_PDF    = $(PANDOC_COMMON) --standalone --pdf-engine=$(PDFENGINE)
+PANDOC_PDF    = $(PANDOC_COMMON) --standalone --pdf-engine=$(PDFENGINE) --listings
 PANDOC_HTML   = $(PANDOC_COMMON) --standalone --to=html5 --mathjax --embed-resources
 
 .PHONY: all figures pdf html docx epub odt test instantiate \

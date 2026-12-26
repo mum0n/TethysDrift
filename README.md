@@ -216,8 +216,9 @@ branch history.
 
 `make pdf` builds `TethysDrift.pdf` from `TethysDrift.md` with pandoc and
 LaTeX; `make html`, `make docx`, and `make epub` produce alternative formats.
-`make figures` regenerates the demonstration figures in `media/`. The PDF
-target requires pandoc and a LaTeX installation.
+`make figures` regenerates `media/cfa_domains.png` and
+`media/connectivity_matrix.png` and verifies that the remaining manuscript PNGs
+exist on disk. The PDF target requires pandoc and a LaTeX installation.
 
 ## Project layout
 
@@ -226,8 +227,7 @@ TethysDrift/
 ├── TethysDrift.md        # manuscript / technical reference
 ├── references.bib
 ├── Makefile
-├── data/                # CFA boundary polygons (cfa*.dat)
-├── media/               # manuscript figures
+├── media/               # manuscript figures (data/ lives in ../lakehouse/TethysDrift/data/)
 ├── configs/             # default.toml, snowcrab.toml
 ├── src/                 # Julia implementation
 └── test/

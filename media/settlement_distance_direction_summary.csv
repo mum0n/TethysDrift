@@ -1,0 +1,7 @@
+# Net displacement and circular mean drift direction by receiving stratum.
+# Source: lakehouse/TethysDrift/snowcrab/larval_trajectories.zarr (settled_successful n = 496).
+destination_cfa,n_settled,dist_median_km,dist_mean_km,dist_sd_km,dist_p90_km,mean_bearing_deg,resultant_R
+CFA North,39,245.8,242.3,105.6,384.0,293.4,0.329
+CFA South,170,211.8,225.7,122.1,386.1,156.2,0.406
+CFA 4X,38,134.6,143.1,85.9,235.8,253.6,0.439
+Outside / Offshore,249,165.2,196.5,139.8,426.9,347.5,0.234

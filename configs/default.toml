@@ -117,9 +117,9 @@ megalopa_swim_factor = 1.5    # Megalopa swim-speed multiplier
 # stages, the mortality envelope, and the depths and temperature of the nursery
 # habitat it settles on.
 #
-# The parameter names are the sibling IBM's (GeoIBM's), because the two packages model
+# The parameter names are the sibling IBM's (TethysBio's), because the two packages model
 # the same animal and a name that means one thing in one and another thing in the other
-# is a trap. The stage index is GeoIBM's too: 0 is the egg, 1 zoea I, 2 zoea II,
+# is a trap. The stage index is TethysBio's too: 0 is the egg, 1 zoea I, 2 zoea II,
 # 3 the megalopa. The egg is never used here, but it is kept in the vectors so the two
 # packages' parameters can be compared entry by entry.
 enable_molting = true
